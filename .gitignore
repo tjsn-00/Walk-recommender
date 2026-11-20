@@ -1,0 +1,31 @@
+# 데이터: README.md 와 .gitkeep 만 커밋 (공공누리 4유형 등 라이선스 이슈)
+data/**
+!data/README.md
+!data/**/
+!data/**/.gitkeep
+
+# 비밀 값 (예시 파일만 커밋)
+.env
+.env.*
+!.env.example
+!.env.local.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+.next/
+out/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
