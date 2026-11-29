@@ -26,9 +26,12 @@
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
 | `lat`, `lon`, `radius_m`, `limit` | `/places`와 동일 | |
-| `w_tree`, `w_air`, `w_access` | 0.4, 0.3, 0.3 | 0 이상. 서버에서 합이 1이 되도록 정규화. 모두 0이면 400 |
+| `w_tree`, `w_air`, `w_access` | 0.4, 0.3, 0.3 | 0 이상. 서버에서 합이 1이 되도록 정규화. 모두 0이면 400. 기본값은 `analysis/scoring.py`의 `DEFAULT_WEIGHTS` |
 
-응답: `score_total`을 `w_tree*score_tree + w_air*score_air + w_access*score_access`로 **재계산**하고 내림차순 정렬한 장소 배열.
+응답: `score_total`을 `(w_tree*score_tree + w_air*score_air + w_access*score_access) / 가중치 합`으로 **재계산**하고 내림차순(같으면 `distance_m` 오름차순) 정렬한 장소 배열.
+
+- 계산은 분석과 같은 함수(`analysis.scoring.total_score`)를 쓴다. 결측 항목 점수는 **전체 장소**의 중앙값으로 채우므로, 반경 필터 전에 계산한다 ([result-schema.md](result-schema.md) "결측 처리").
+- 가중치를 준 항목에 데이터가 하나도 없으면 400.
 
 ## 해석 주의
 

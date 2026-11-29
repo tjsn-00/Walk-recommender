@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import Literal
 
@@ -16,6 +17,10 @@ from fastapi.middleware.cors import CORSMiddleware
 BACKEND_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BACKEND_DIR.parent
 load_dotenv(BACKEND_DIR / ".env")
+
+# 점수 계산은 분석 코드와 같은 함수를 써서 결과가 어긋나지 않게 한다.
+sys.path.insert(0, str(ROOT_DIR))
+from analysis.scoring import DEFAULT_WEIGHTS, total_score  # noqa: E402
 
 log = logging.getLogger("uvicorn.error")
 
@@ -62,9 +67,8 @@ def haversine_m(lat: float, lon: float, lats: pd.Series, lons: pd.Series) -> np.
     return 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
 
 
-def nearby(lat: float, lon: float, radius_m: float, kind: str | None) -> pd.DataFrame:
-    """반경·종류 필터를 적용하고 `distance_m` 컬럼을 붙인다."""
-    df = PLACES if kind is None else PLACES[PLACES["kind"] == kind]
+def nearby(df: pd.DataFrame, lat: float, lon: float, radius_m: float) -> pd.DataFrame:
+    """반경 필터를 적용하고 `distance_m` 컬럼을 붙인다."""
     df = df.assign(distance_m=haversine_m(lat, lon, df["lat"], df["lon"]))
     return df[df["distance_m"] <= radius_m]
 
@@ -89,7 +93,8 @@ def places(
     limit: int = Query(50, ge=1, le=500),
 ) -> list[dict]:
     """반경 안 장소를 가까운 순으로 반환한다."""
-    df = nearby(lat, lon, radius_m, kind).sort_values("distance_m").head(limit)
+    df = PLACES if kind is None else PLACES[PLACES["kind"] == kind]
+    df = nearby(df, lat, lon, radius_m).sort_values("distance_m").head(limit)
     return to_records(df)
 
 
@@ -98,20 +103,19 @@ def recommend(
     lat: float = DEFAULT_CENTER[0],
     lon: float = DEFAULT_CENTER[1],
     radius_m: float = Query(5000, gt=0),
-    w_tree: float = Query(0.4, ge=0),
-    w_air: float = Query(0.3, ge=0),
-    w_access: float = Query(0.3, ge=0),
+    w_tree: float = Query(DEFAULT_WEIGHTS["w_tree"], ge=0),
+    w_air: float = Query(DEFAULT_WEIGHTS["w_air"], ge=0),
+    w_access: float = Query(DEFAULT_WEIGHTS["w_access"], ge=0),
     limit: int = Query(50, ge=1, le=500),
 ) -> list[dict]:
-    """가중치(합 1로 정규화)로 score_total 을 재계산해 높은 순으로 반환한다."""
-    total = w_tree + w_air + w_access
-    if total == 0:
-        raise HTTPException(status_code=400, detail="가중치의 합이 0 입니다.")
-    df = nearby(lat, lon, radius_m, None)
-    df = df.assign(
-        score_total=(
-            w_tree * df["score_tree"] + w_air * df["score_air"] + w_access * df["score_access"]
-        )
-        / total
-    )
-    return to_records(df.sort_values("score_total", ascending=False).head(limit))
+    """가중치(합 1로 정규화)로 score_total 을 재계산해 높은 순(같으면 가까운 순)으로 반환한다.
+
+    결측 항목은 전체 장소의 중앙값으로 채우므로, 반경으로 거르기 전에 전체 데이터로 계산한다.
+    """
+    try:
+        totals = total_score(PLACES, w_tree, w_air, w_access)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    df = nearby(PLACES.assign(score_total=totals), lat, lon, radius_m)
+    df = df.sort_values(["score_total", "distance_m"], ascending=[False, True])
+    return to_records(df.head(limit))
