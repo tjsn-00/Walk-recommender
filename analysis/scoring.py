@@ -79,6 +79,16 @@ def tree_band(area_m2: pd.Series, band_m: float = TREE_BAND_M) -> pd.DataFrame:
     )
 
 
+def load_bus_stops(path: str | Path) -> pd.DataFrame:
+    """버스정류장 위치 파일을 읽어 `lat`, `lon` 컬럼으로 반환한다. 공공데이터의 `위도`, `경도`도 인식한다."""
+    from analysis.common import rename_columns  # 순환 import 를 피하려고 함수 안에서
+
+    df = rename_columns(pd.read_csv(path, encoding="utf-8-sig", dtype=str), ["lat", "lon"])
+    _require(df, ["lat", "lon"])
+    df = df.assign(lat=pd.to_numeric(df["lat"], errors="coerce"), lon=pd.to_numeric(df["lon"], errors="coerce"))
+    return df.dropna(subset=["lat", "lon"])[["lat", "lon"]].reset_index(drop=True)
+
+
 def bus_stop_distance_m(places: pd.DataFrame, stops: pd.DataFrame) -> pd.Series:
     """각 장소에서 가장 가까운 버스정류장까지 직선거리(m, haversine). `stops`는 `lat`, `lon` 컬럼이 필요하다."""
     _require(places, ["lat", "lon"])
