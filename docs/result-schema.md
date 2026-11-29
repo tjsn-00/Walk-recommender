@@ -1,6 +1,6 @@
 # [계약 1] 분석 결과 파일 스키마 (초안, 팀 합의 필요)
 
-파일: `data/processed/places_scored.csv` (git 제외). 분석(A·B·C)이 만들고 백엔드가 읽는다.
+파일: `data/processed/places_scored.csv` (git 제외). 분석(A·C)이 만들고 백엔드가 읽는다.
 
 | 컬럼 | 타입 | 만드는 사람 | 설명 |
 |---|---|---|---|
@@ -11,7 +11,7 @@
 | `lat`, `lon` | float | A | WGS84 좌표 (공원은 중심점, 산책로는 대표점) |
 | `area_m2` | float | A | 면적 (공원). 산책로는 비워도 됨 |
 | `tree_density` | float | A | 주변 가로수 밀도, 그루/ha (정의는 아래 "지표 정의") |
-| `pm10`, `pm25` | float | B | 추정 미세먼지 (단위 ㎍/㎥). 측정소 점 기반 추정이므로 불확실성 있음. 집계 기간은 B가 기록 |
+| `pm10`, `pm25` | float | A | 추정 미세먼지 (단위 ㎍/㎥). 측정소 점 기반 추정이므로 불확실성 있음. 집계 기간은 A가 기록 |
 | `bus_stop_m` | float | C | 가장 가까운 버스정류장까지 직선거리 (m) |
 | `score_tree`, `score_air`, `score_access` | float | C | 0~1 항목 점수 (높을수록 좋음) |
 | `score_total` | float | C | 가중 합산 점수 (0~1) |
@@ -38,7 +38,7 @@
 
 ## 생성 방법
 
-A의 장소·가로수 밀도, B의 미세먼지 추정치, `bus_stop_m`을 한 CSV로 합친 뒤:
+A의 장소·가로수 밀도·미세먼지 추정치와 C의 `bus_stop_m`을 한 CSV로 합친 뒤:
 
 ```powershell
 .\.venv\Scripts\python.exe -m analysis.scoring --input data/interim/places_features.csv
