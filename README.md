@@ -2,7 +2,7 @@
 
 세종특별자치시(조치원읍 중심)의 기존 **산책로·공원**을 가로수 밀도, 미세먼지 추정치, 접근성으로 점수화해 추천하는 웹앱.
 
-> 현재 상태: **폴더·파일 구조 + 백엔드 최소 서버**까지 생성됨. 분석 로직과 프론트 지도 화면은 미구현.
+> 현재 상태: 폴더·파일 구조, 백엔드 최소 서버, **C 점수화(`analysis/scoring.py`)** 구현됨. A·B 분석 로직과 프론트 지도 화면은 미구현.
 > 가로수·미세먼지는 상관/참고 지표이며, 미세먼지는 측정소 점 기반 추정치다. 인과를 뜻하지 않는다.
 
 ## 구조
@@ -10,8 +10,9 @@
 ```
 docs/       plan, data-sources, result-schema(계약 1), api-spec(계약 2)
 data/       git 제외 (README·.gitkeep만 커밋)
-analysis/   spatial.py(A) air.py(B) scoring.py(C) + notebooks/  — 함수 스텁
+analysis/   spatial.py(A) air.py(B) — 함수 스텁 / scoring.py(C) — 구현됨 / notebooks/
 backend/    FastAPI (main.py, sample/ 가짜 샘플 CSV)
+tests/      unittest (scoring, backend)
 frontend/   Next.js (TypeScript, App Router) — 구조만, 지도 구현 예정
 ```
 
@@ -38,6 +39,8 @@ cd backend
 - `GET http://localhost:8000/health`, `/places`, `/recommend` (자세한 건 `docs/api-spec.md`, 자동 문서 `/docs`)
 - 분석 결과 파일이 없으면 `backend/sample/places_scored.sample.csv`(**가짜 데이터**)로 폴백하고 로그에 출력한다.
 - 분석용: `.\.venv\Scripts\python.exe -m pip install -r analysis/requirements.txt`
+- 점수 계산: `.\.venv\Scripts\python.exe -m analysis.scoring --input <장소 특성 CSV>` (자세한 건 `docs/result-schema.md`)
+- 테스트 (루트에서, 백엔드 패키지 필요): `.\.venv\Scripts\python.exe -m unittest discover -s tests`
 
 프론트: `cd frontend; npm install; npm run dev` (카카오 JS 키는 `frontend/.env.local.example` 참고). 지도 화면은 아직 없다.
 
