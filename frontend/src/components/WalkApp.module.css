@@ -1,0 +1,217 @@
+/* 색: 숲 #1E5B3A, 초록 #2F855A, 공기 #3E7CB1, 접근성 #C47A1E, 바탕 #F3F5EF */
+
+.app {
+  display: grid;
+  grid-template-columns: minmax(340px, 440px) minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas:
+    "hero map"
+    "controls map"
+    "list map";
+  gap: 20px;
+  padding: 20px;
+  min-height: 100vh;
+  color: #13241a;
+  background: #f3f5ef;
+}
+
+/* ---------- 상단 소개 ---------- */
+.hero {
+  grid-area: hero;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 22px 24px 24px;
+  border-radius: 24px;
+  background: #1e5b3a;
+  color: #fff;
+}
+.heroTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brandMark { width: 36px; height: 36px; border-radius: 11px; background: #e3f1e7; display: grid; place-items: center; }
+.brandName { font-size: 16px; font-weight: 700; }
+.demoBadge { font-size: 11px; font-weight: 700; color: #6b3a08; background: #fbe3c2; padding: 5px 9px; border-radius: 999px; white-space: nowrap; }
+.title { margin: 0 0 6px; font-size: 30px; font-weight: 800; letter-spacing: -0.8px; line-height: 1.25; }
+.lead { margin: 0; font-size: 14px; line-height: 1.5; color: #d5e8db; }
+.locationBar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.12); }
+.locationText { flex: 1; font-size: 14px; font-weight: 500; }
+.segment { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, 0.18); }
+.segment button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.segment .segmentOn { background: #fff; color: #1e5b3a; }
+
+/* ---------- 지도 ---------- */
+.mapArea {
+  grid-area: map;
+  position: sticky;
+  top: 20px;
+  height: calc(100vh - 40px);
+  min-height: 560px;
+}
+.mapFrame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #e9efe3;
+  box-shadow: 0 1px 2px rgba(19, 36, 26, 0.06), 0 10px 30px rgba(19, 36, 26, 0.06);
+}
+.mapCanvas { position: absolute; inset: 0; container-type: size; }
+.mapArt { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mapStage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+  transform: translate(-50%, -50%);
+}
+.radiusRing {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px dashed rgba(47, 133, 90, 0.55);
+  background: rgba(47, 133, 90, 0.05);
+}
+/* 기준점: 이름표는 점 위에 둬서 아래쪽 핀 이름표와 덜 겹치게 */
+.here { position: absolute; transform: translate(-50%, calc(-100% + 9px)); display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; z-index: 1; }
+.hereDot { display: block; width: 18px; height: 18px; border-radius: 50%; background: #2f6fd6; border: 3px solid #fff; box-shadow: 0 0 0 10px rgba(47, 111, 214, 0.18); }
+.hereLabel { font-size: 11px; font-weight: 700; background: #fff; padding: 3px 8px; border-radius: 6px; box-shadow: 0 2px 6px rgba(19, 36, 26, 0.12); }
+.pinWrap { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.pin {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: #7e9a86;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 10px rgba(19, 36, 26, 0.28);
+  cursor: pointer;
+  font-family: inherit;
+}
+.pinTop { background: #2f855a; }
+.pinSelected { width: 44px; height: 44px; background: #1e5b3a; }
+.pinLabel { font-size: 12px; font-weight: 700; color: #13241a; background: #fff; padding: 4px 9px; border-radius: 8px; box-shadow: 0 2px 8px rgba(19, 36, 26, 0.16); white-space: nowrap; }
+.mapNote { position: absolute; left: 16px; bottom: 14px; font-size: 11px; color: #4d5e53; background: rgba(255, 255, 255, 0.9); padding: 4px 8px; border-radius: 6px; }
+.mapChip { position: absolute; left: 16px; top: 16px; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 14px; background: #fff; font-size: 13px; font-weight: 700; box-shadow: 0 4px 14px rgba(19, 36, 26, 0.12); z-index: 5; }
+.mapChipDot { width: 8px; height: 8px; border-radius: 50%; background: #2f855a; }
+
+/* ---------- 선택한 장소 ---------- */
+.detail {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 5;
+  width: min(400px, calc(100% - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(19, 36, 26, 0.2);
+}
+.detailHead { display: flex; align-items: center; gap: 14px; }
+.detailTitle { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.detailTitle h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.4px; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tiles > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; }
+.tiles span { font-size: 11px; font-weight: 700; }
+.tiles strong { font-size: 15px; font-weight: 800; }
+.tiles small { font-size: 10px; color: #4d5e53; }
+.tileTree { background: #e3f1e7; color: #1e5b3a; }
+.tileAir { background: #e4eef7; color: #22517a; }
+.tileAccess { background: #fbeedc; color: #7a4510; }
+.tiles strong { color: #13241a; }
+.note { margin: 0; font-size: 12px; line-height: 1.55; color: #4d5e53; }
+
+/* ---------- 가중치 ---------- */
+.controls {
+  grid-area: controls;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(19, 36, 26, 0.06), 0 6px 20px rgba(19, 36, 26, 0.05);
+}
+.controlsHead { display: flex; align-items: center; justify-content: space-between; }
+.controlsHead h2 { margin: 0; font-size: 15px; font-weight: 700; }
+.resetBtn { min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: #eef3ec; color: #1e5b3a; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.weightRow { display: flex; align-items: center; gap: 12px; }
+.weightIcon { width: 36px; height: 36px; flex: none; border-radius: 11px; display: grid; place-items: center; }
+.weightBody { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.weightLabel { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; }
+.weightLabel strong { font-weight: 800; }
+/* 슬라이더: --c 색, --fill 채운 비율 (WalkApp.tsx 에서 넣음) */
+.range { width: 100%; height: 22px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--fill), #e3eae0 var(--fill)); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: #fff; border: 3px solid var(--c); box-shadow: 0 1px 4px rgba(19, 36, 26, 0.25); }
+.range::-moz-range-track { height: 6px; border-radius: 3px; background: #e3eae0; }
+.range::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--c); }
+.range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid var(--c); box-shadow: 0 1px 4px rgba(19, 36, 26, 0.25); }
+.warn { margin: 0; font-size: 12px; color: #8a2a12; }
+
+/* ---------- 목록 ---------- */
+.listArea { grid-area: list; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.listHead { display: flex; align-items: baseline; justify-content: space-between; padding: 4px 4px 0; }
+.listHead h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.3px; }
+.listHead span, .muted { font-size: 12px; color: #5b6b61; }
+.muted { margin: 0; padding: 8px 4px; font-size: 14px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 2px solid #fff;
+  border-radius: 18px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(19, 36, 26, 0.05);
+}
+.card:hover { border-color: #cfe3d5; }
+.cardOn, .cardOn:hover { border-color: #2f855a; }
+.cardBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cardTitle { display: flex; align-items: center; gap: 8px; }
+.cardName { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank, .rankTop { flex: none; font-size: 12px; font-weight: 800; border-radius: 6px; padding: 1px 7px; }
+.rank { background: #eef3ec; color: #3f5a48; }
+.rankTop { background: #1e5b3a; color: #fff; }
+.meta { font-size: 12px; color: #5b6b61; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 7px; }
+.chipTree { color: #1e5b3a; background: #e3f1e7; }
+.chipAir { color: #22517a; background: #e4eef7; }
+.chipAccess { color: #7a4510; background: #fbeedc; }
+.ring { position: relative; flex: none; display: inline-block; }
+.ringValue { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; color: #1e5b3a; }
+.errorCard { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 16px; background: #fdecea; color: #6e1d0e; font-size: 13px; line-height: 1.5; }
+.errorCard code { padding: 1px 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.06); font-size: 12px; }
+.errorCard button { align-self: flex-start; min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; background: #6e1d0e; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+
+/* ---------- 휴대폰·좁은 화면: 소개 -> 지도 -> 상세 -> 가중치 -> 목록 ---------- */
+@media (max-width: 900px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: "hero" "map" "controls" "list";
+    gap: 12px;
+    padding: 12px;
+  }
+  .hero { padding: 18px; gap: 14px; border-radius: 20px; }
+  .title { font-size: 24px; }
+  .mapArea { position: static; height: auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+  .mapFrame { position: relative; height: 340px; border-radius: 20px; }
+  .detail { position: static; width: auto; box-shadow: 0 1px 2px rgba(19, 36, 26, 0.06); }
+}

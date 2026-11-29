@@ -1,6 +1,6 @@
 # [계약 1] 분석 결과 파일 스키마 (초안, 팀 합의 필요)
 
-파일: `data/processed/places_scored.csv` (git 제외). 분석(A·C)이 만들고 백엔드가 읽는다.
+파일: `data/processed/places_scored.csv` (git 제외). 분석(A·B·C)이 만들고 백엔드가 읽는다.
 
 | 컬럼 | 타입 | 만드는 사람 | 설명 |
 |---|---|---|---|
@@ -11,7 +11,7 @@
 | `lat`, `lon` | float | A | WGS84 좌표 (공원은 중심점, 산책로는 대표점) |
 | `area_m2` | float | A | 면적 (공원). 산책로는 비워도 됨 |
 | `tree_density` | float | A | 주변 가로수 밀도, 그루/ha (정의는 아래 "지표 정의") |
-| `pm10`, `pm25` | float | A | 추정 미세먼지 (단위 ㎍/㎥). 측정소 점 기반 추정이므로 불확실성 있음. 집계 기간은 A가 기록 |
+| `pm10`, `pm25` | float | B | 추정 미세먼지 (단위 ㎍/㎥). 측정소 점 기반 추정이므로 불확실성 있음. 집계 기간은 B가 기록 |
 | `bus_stop_m` | float | C | 가장 가까운 버스정류장까지 직선거리 (m) |
 | `score_tree`, `score_air`, `score_access` | float | C | 0~1 항목 점수 (높을수록 좋음) |
 | `score_total` | float | C | 가중 합산 점수 (0~1) |
@@ -38,17 +38,30 @@
 
 ## 생성 방법
 
-A의 장소·가로수 밀도·미세먼지 추정치와 C의 `bus_stop_m`을 한 CSV로 합친 뒤:
+원본 폴더 하나로 A → B → C를 한 번에 돌린다 (`analysis/pipeline.py`):
 
 ```powershell
-.\.venv\Scripts\python.exe -m analysis.scoring --input data/interim/places_features.csv
+.\.venv\Scripts\python.exe -m analysis.pipeline --raw data/raw/<폴더>   # 실제 데이터
+.\.venv\Scripts\python.exe -m analysis.pipeline --demo                 # 가상 데이터를 만들어서
 ```
 
-기본 출력은 `data/processed/places_scored.csv`. 입력 검증(필수 컬럼, `place_id` 중복, `kind` 값, 좌표 결측)에 걸리면 에러를 낸다.
+- 출력: `data/processed/places_scored.csv`. 중간 결과 `data/interim/places_features.csv`에는 `nearest_station_km`(가장 가까운 측정소 거리, 미세먼지 불확실성 참고용)도 들어 있다.
+- 입력 검증(필수 컬럼, `place_id` 중복, `kind` 값, 좌표 결측)에 걸리면 에러를 낸다.
+- 단계별 함수:
+  - `tree_density`(A): `analysis.spatial.tree_density(places, trees)`. 띠 반경·면적은 `analysis.scoring.tree_band`
+  - `pm10`, `pm25`(B): `analysis.air.estimate_pm(places, stations, start, end)`
+  - `bus_stop_m`(C): `analysis.scoring.bus_stop_distance_m(places, stops)`
+- 점수만 다시 계산: `python -m analysis.scoring --input data/interim/places_features.csv`
 
-- `bus_stop_m`: `analysis.scoring.bus_stop_distance_m(places, stops)` (stops는 `lat`, `lon` 컬럼)
-- `tree_density`(A): `analysis.scoring.tree_band(places["area_m2"])`가 장소별 띠의 안쪽·바깥 반경과 면적(ha)을 준다. 대표점에서 거리 `inner_m < d <= outer_m`인 가로수 수 ÷ `area_ha`
+## 미세먼지 추정 방법 (B가 정하고 갱신)
+
+| 항목 | 정의 | 상태 |
+|---|---|---|
+| 집계 기간 | `--start`·`--end`로 지정한 기간(끝 제외)의 시간별 값 평균. 지정하지 않으면 받은 데이터 전체 | 제안 (기간 확정 필요) |
+| 유효 측정 기준 | 측정소별로 기간 내 유효 측정이 75% 이상일 때만 평균을 쓴다 (일평균 24시간 중 18시간 관행) | 제안 |
+| 보간 | 역거리가중(IDW), 가중치 `1 / 거리²`. 측정소와 1 m 안이면 그 측정소 값 | 제안 |
+| 불확실성 | `analysis/notebooks/b_01_air_patterns.ipynb`의 "한 측정소 빼고 맞히기" 평균 절대 오차로 확인 | 제안 |
 
 ## 샘플 데이터
 
-`backend/sample/places_scored.sample.csv` 는 이 스키마를 따르는 **가짜 데이터**다. 원시 값은 지어낸 것이고, 점수 컬럼은 위 정의로 계산했다. 실제 분석 결과가 아니며 값에 의미가 없다.
+`backend/sample/places_scored.sample.csv` 는 `python -m analysis.pipeline --demo --write-sample`로 만든 **가상 데모 데이터**다. 장소·가로수·측정값이 모두 지어낸 것이라 값에 의미가 없다. 점수 정의를 바꾸면 이 명령으로 다시 만든다 (테스트가 확인한다).
