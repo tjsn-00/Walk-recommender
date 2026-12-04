@@ -215,3 +215,5 @@ Python 3.14.7 · fastapi 0.165.0 · uvicorn 0.54.0 · pandas 3.1.1 · python-dot
 **🌳 컴소레인저 · 고려대학교 T-SUM**
 
 </div>
+
+공간·대기질 분석의 실행 방법과 최근 7일 결과 파일은 [조치원 가로수와 시간별 대기질](docs/jochiwon-air.md)에 정리했다.
