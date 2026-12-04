@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta, timezone
+from functools import lru_cache
 import logging
 import os
 import sys
@@ -45,8 +47,31 @@ def resolve_places_path() -> Path:
     return sample
 
 
+@lru_cache(maxsize=1)
+def _read_places(path: Path, modified_ns: int, size: int) -> pd.DataFrame:
+    return pd.read_csv(path)
+
+
+def current_places() -> pd.DataFrame:
+    path = resolve_places_path()
+    stat = path.stat()
+    snapshot = _read_places(path, stat.st_mtime_ns, stat.st_size)
+    if "air_observed_at_kst" not in snapshot:
+        return snapshot
+    observed = pd.to_datetime(snapshot["air_observed_at_kst"], errors="coerce")
+    now = pd.Timestamp.now(tz=timezone(timedelta(hours=9))).tz_localize(None)
+    age = now - observed
+    expired = ~age.between(pd.Timedelta(0), pd.Timedelta(hours=3))
+    if expired.any() and snapshot.loc[expired, "score_air"].notna().any():
+        snapshot = snapshot.copy()
+        snapshot.loc[expired, ["pm10", "pm25", "score_air"]] = np.nan
+        snapshot.loc[expired, "air_method"] = "최근 3시간 내 유효 관측 없음"
+        snapshot["score_total"] = total_score(snapshot, **DEFAULT_WEIGHTS).round(4)
+    return snapshot
+
+
 PLACES_FILE = resolve_places_path()
-PLACES = pd.read_csv(PLACES_FILE)
+PLACES = current_places()
 log.info("장소 %d건 로드: %s", len(PLACES), PLACES_FILE)
 
 app = FastAPI(title="walk-recommender")
@@ -93,7 +118,8 @@ def places(
     limit: int = Query(50, ge=1, le=500),
 ) -> list[dict]:
     """반경 안 장소를 가까운 순으로 반환한다."""
-    df = PLACES if kind is None else PLACES[PLACES["kind"] == kind]
+    snapshot = current_places()
+    df = snapshot if kind is None else snapshot[snapshot["kind"] == kind]
     df = nearby(df, lat, lon, radius_m).sort_values("distance_m").head(limit)
     return to_records(df)
 
@@ -112,10 +138,11 @@ def recommend(
 
     결측 항목은 전체 장소의 중앙값으로 채우므로, 반경으로 거르기 전에 전체 데이터로 계산한다.
     """
+    snapshot = current_places()
     try:
-        totals = total_score(PLACES, w_tree, w_air, w_access)
+        totals = total_score(snapshot, w_tree, w_air, w_access)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    df = nearby(PLACES.assign(score_total=totals), lat, lon, radius_m)
+    df = nearby(snapshot.assign(score_total=totals), lat, lon, radius_m)
     df = df.sort_values(["score_total", "distance_m"], ascending=[False, True])
     return to_records(df.head(limit))
