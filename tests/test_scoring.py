@@ -172,6 +172,67 @@ class SpatialHelpersTest(unittest.TestCase):
         self.assertAlmostEqual(band["area_ha"].iloc[1], math.pi * 300**2 / 10_000)
 
 
+class RegionTest(unittest.TestCase):
+    """가로수·접근성 정규화와 결측 채우기는 지역(region) 안에서만 한다."""
+
+    def two_regions(self) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "place_id": ["s1", "s2", "s3", "j1", "j2", "j3"],
+                "name": list("abcdef"),
+                "kind": ["park"] * 6,
+                "district": ["강남구"] * 3 + ["조치원읍"] * 3,
+                "lat": [37.50, 37.55, 37.60, 36.59, 36.60, 36.61],
+                "lon": [127.00, 127.02, 126.98, 127.29, 127.30, 127.31],
+                "area_m2": [10000.0] * 6,
+                "tree_density": [100.0, 200.0, 300.0, 1.0, 2.0, 3.0],
+                "pm10": [40.0] * 6,
+                "pm25": [20.0] * 6,
+                "bus_stop_m": [100.0, 200.0, 300.0, 500.0, 1000.0, 1500.0],
+            }
+        )
+
+    def test_infer_region(self):
+        out = scoring.infer_region(pd.Series([37.57, 36.60, 35.18, np.nan]), pd.Series([126.98, 127.30, 129.07, np.nan]))
+        self.assertEqual(out.tolist(), ["seoul", "jochiwon", None, None])  # 부산·좌표 없음은 모름
+
+    def test_ensure_region_keeps_given_and_fills_missing(self):
+        df = pd.DataFrame({"place_id": ["a", "b"], "lat": [36.6, 37.5], "lon": [127.3, 127.0], "region": ["jochiwon", None]})
+        self.assertEqual(scoring.ensure_region(df)["region"].tolist(), ["jochiwon", "seoul"])
+        with self.assertRaises(ValueError):
+            scoring.ensure_region(pd.DataFrame({"place_id": ["far"], "lat": [35.18], "lon": [129.07]}))
+
+    def test_normalized_within_each_region(self):
+        out = scoring.build_places_scored(self.two_regions())
+        self.assertEqual(out["region"].tolist(), ["seoul"] * 3 + ["jochiwon"] * 3)
+        # 서울 100~300, 조치원 1~3 이 각자 0~1 이 된다 (섞었다면 조치원은 모두 0 근처)
+        np.testing.assert_allclose(out["score_tree"], [0, 0.5, 1, 0, 0.5, 1])
+        np.testing.assert_allclose(out["score_access"], [1, 0.5, 0, 1, 0.5, 0])
+
+    def test_median_fill_within_region(self):
+        df = scoring.normalize_scores(self.two_regions().assign(region=["seoul"] * 3 + ["jochiwon"] * 3))
+        df.loc[4, "score_tree"] = np.nan  # 조치원 중앙값 = (0 + 1) / 2
+        out = scoring.total_score(df, 1, 0, 0)
+        self.assertAlmostEqual(out.iloc[4], 0.5)
+
+    def test_item_missing_in_one_region_only(self):
+        df = self.two_regions().assign(tree_density=[100.0, 200.0, 300.0, np.nan, np.nan, np.nan])
+        out = scoring.build_places_scored(df)
+        air = out["score_air"].iloc[0]
+        # 조치원은 가로수 항목을 빼고 공기·접근성만으로 (0.3·air + 0.3·access) / 0.6
+        expected_j = (0.3 * air + 0.3 * out["score_access"].iloc[3:]) / 0.6
+        np.testing.assert_allclose(out["score_total"].iloc[3:], expected_j.round(4), atol=1e-4)
+        # 서울은 세 항목 모두 사용
+        expected_s = 0.4 * out["score_tree"].iloc[:3] + 0.3 * air + 0.3 * out["score_access"].iloc[:3]
+        np.testing.assert_allclose(out["score_total"].iloc[:3], expected_s.round(4), atol=1e-4)
+
+    def test_optional_air_columns_pass_through(self):
+        df = self.two_regions().assign(air_observed_at_kst="2026-12-08T21:00", air_method="idw_power2")
+        out = scoring.build_places_scored(df)
+        self.assertEqual(list(out.columns), scoring.OUTPUT_COLUMNS + scoring.OPTIONAL_COLUMNS)
+        self.assertEqual(out["air_method"].iloc[0], "idw_power2")
+
+
 class SampleDataTest(unittest.TestCase):
     def test_sample_scores_match_definition(self):
         """가짜 샘플의 점수 컬럼이 현재 정의로 계산한 값과 같은지 (정의를 바꾸면 샘플도 다시 만든다)."""
