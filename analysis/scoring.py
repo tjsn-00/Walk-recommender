@@ -1,6 +1,7 @@
 """[C] 산책 적합도 지수·랭킹.
 
 정의와 근거는 `docs/result-schema.md`의 "지표 정의". 아래 상수를 바꾸면 문서도 같이 고친다.
+가로수·접근성 정규화와 결측 채우기는 지역(`region`: jochiwon, seoul)별로 따로 한다.
 
 사용 (루트에서):
     python -m analysis.scoring --input data/interim/places_features.csv
@@ -33,11 +34,18 @@ PM10_RANGE = (30.0, 150.0)
 
 EARTH_RADIUS_M = 6_371_000.0
 
+# 지역 구분 ID (analysis/ab 의 ab_region 과 같은 값) -> 중심 좌표.
+# 가로수·접근성 정규화와 결측 채우기는 지역 안에서만 한다 (서울 공원과 조치원 공원을 한 기준으로 섞지 않기 위해).
+REGION_CENTERS = {"jochiwon": (36.6010, 127.2960), "seoul": (37.5665, 126.9780)}
+# region 이 빈 장소는 가장 가까운 지역 중심에서 이 거리(km) 안이면 그 지역으로 본다.
+REGION_MAX_KM = 60.0
+
 INPUT_COLUMNS = [
     "place_id",
     "name",
     "kind",
     "district",
+    "region",
     "lat",
     "lon",
     "area_m2",
@@ -48,6 +56,8 @@ INPUT_COLUMNS = [
 ]
 SCORE_COLUMNS = ["score_tree", "score_air", "score_access", "score_total"]
 OUTPUT_COLUMNS = INPUT_COLUMNS + SCORE_COLUMNS
+# A가 만드는 대기질 관측 정보. 입력에 있으면 결과 끝에 그대로 붙인다 (백엔드가 3시간 지난 값을 비울 때 씀).
+OPTIONAL_COLUMNS = ["air_observed_at_kst", "air_method"]
 VALID_KINDS = {"park", "trail"}
 
 # 가중치 이름 -> 항목 점수 컬럼
@@ -63,6 +73,44 @@ def _require(df: pd.DataFrame, columns: list[str]) -> None:
 def _as_float(values: pd.Series) -> pd.Series:
     """숫자로 바꾼다. 숫자가 아닌 값이 섞여 있으면 조용히 비우지 않고 에러를 낸다."""
     return pd.to_numeric(values).astype(float)
+
+
+def infer_region(lat: pd.Series, lon: pd.Series, max_km: float = REGION_MAX_KM) -> pd.Series:
+    """좌표에서 가장 가까운 지역(`REGION_CENTERS`)을 고른다. `max_km`보다 멀거나 좌표가 없으면 결측."""
+    lat_r = np.radians(_as_float(lat).to_numpy())[None, :]
+    lon_r = np.radians(_as_float(lon).to_numpy())[None, :]
+    centers = np.radians(np.array(list(REGION_CENTERS.values())))
+    c_lat, c_lon = centers[:, :1], centers[:, 1:]
+    a = np.sin((lat_r - c_lat) / 2) ** 2 + np.cos(c_lat) * np.cos(lat_r) * np.sin((lon_r - c_lon) / 2) ** 2
+    km = 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a)) / 1000  # (지역 수, 장소 수)
+    km = np.where(np.isnan(km), np.inf, km)
+    nearest = km.argmin(axis=0)
+    best = km[nearest, np.arange(km.shape[1])]
+    names = np.array(list(REGION_CENTERS), dtype=object)[nearest]
+    return pd.Series(np.where(best <= max_km, names, None), index=lat.index, name="region", dtype=object)
+
+
+def ensure_region(df: pd.DataFrame) -> pd.DataFrame:
+    """`region`이 없거나 빈 행을 좌표로 채운 복사본을 반환한다. 채울 수 없는 행이 있으면 에러."""
+    _require(df, ["lat", "lon"])
+    if "region" in df.columns:
+        region = df["region"].astype(object)
+    else:
+        region = pd.Series(None, index=df.index, dtype=object)
+    missing = region.isna()
+    if missing.any():
+        region = region.where(~missing, infer_region(df["lat"], df["lon"]))
+    if region.isna().any():
+        bad = df.loc[region.isna(), "place_id"] if "place_id" in df.columns else df.index[region.isna()]
+        raise ValueError(f"지역(region)을 알 수 없는 장소가 있습니다: {list(bad)[:5]}")
+    return df.assign(region=region)
+
+
+def _groups(df: pd.DataFrame) -> pd.Series:
+    """지역별 계산에 쓰는 묶음 키. `region` 컬럼이 없으면 전체를 한 묶음으로 본다."""
+    if "region" in df.columns:
+        return df["region"].astype(object).fillna("(지역 없음)")
+    return pd.Series("(전체)", index=df.index, dtype=object)
 
 
 def tree_band(area_m2: pd.Series, band_m: float = TREE_BAND_M) -> pd.DataFrame:
@@ -130,12 +178,22 @@ def air_score(pm10: pd.Series, pm25: pd.Series) -> pd.Series:
 
 
 def normalize_scores(df: pd.DataFrame) -> pd.DataFrame:
-    """`tree_density`, `pm10/pm25`, `bus_stop_m`으로 `score_tree, score_air, score_access`를 추가한 복사본을 반환한다."""
+    """`tree_density`, `pm10/pm25`, `bus_stop_m`으로 `score_tree, score_air, score_access`를 추가한 복사본을 반환한다.
+
+    가로수·접근성은 상대 점수라 `region`별로 따로 정규화한다 (`region` 이 없으면 전체를 한 번에).
+    미세먼지는 절대 기준(환경부 예보 등급)이라 지역과 상관없이 같은 식이다.
+    """
     _require(df, ["tree_density", "pm10", "pm25", "bus_stop_m"])
+    groups = _groups(df)
+
+    def by_region(column: str, higher_is_better: bool) -> pd.Series:
+        values = _as_float(df[column])
+        return values.groupby(groups).transform(lambda s: robust_minmax(s, higher_is_better))
+
     return df.assign(
-        score_tree=robust_minmax(df["tree_density"], higher_is_better=True),
+        score_tree=by_region("tree_density", True),
         score_air=air_score(df["pm10"], df["pm25"]),
-        score_access=robust_minmax(df["bus_stop_m"], higher_is_better=False),
+        score_access=by_region("bus_stop_m", False),
     )
 
 
@@ -147,9 +205,10 @@ def total_score(
 ) -> pd.Series:
     """항목 점수의 가중 평균(0~1). 가중치는 합이 1이 되도록 정규화한다.
 
-    결측 항목 점수는 그 항목의 `df` 전체 중앙값으로 채운다. 그래서 반경으로 거르기 **전**의
-    전체 데이터로 호출해야 결과가 요청마다 달라지지 않는다. 항목이 전부 비어 있으면 그 항목을 빼고
-    남은 가중치로 정규화한다.
+    결측 항목 점수는 **같은 `region`** 안의 그 항목 중앙값으로 채운다 (`region` 이 없으면 `df` 전체).
+    그래서 반경으로 거르기 **전**의 전체 데이터로 호출해야 결과가 요청마다 달라지지 않는다.
+    어떤 지역에서 항목이 전부 비어 있으면, 그 지역 장소들은 그 항목을 빼고 남은 가중치로 정규화한다.
+    가중치를 준 항목이 모두 빈 장소의 총점은 결측이다.
     """
     weights = {"w_tree": w_tree, "w_air": w_air, "w_access": w_access}
     if any(not math.isfinite(w) or w < 0 for w in weights.values()):
@@ -158,26 +217,28 @@ def total_score(
         raise ValueError("가중치의 합이 0 입니다.")
     _require(df, list(_ITEM_COLUMNS.values()))
 
+    groups = _groups(df)
     numerator = pd.Series(0.0, index=df.index)
-    denominator = 0.0
+    denominator = pd.Series(0.0, index=df.index)
     for name, column in _ITEM_COLUMNS.items():
         w = weights[name]
         if w == 0:
             continue
         scores = _as_float(df[column])
-        median = scores.median()
-        if pd.isna(median):  # 항목 전체가 비어 있음
-            continue
-        numerator = numerator + w * scores.fillna(median)
-        denominator += w
-    if denominator == 0:
+        filled = scores.fillna(scores.groupby(groups).transform("median"))
+        numerator = numerator + w * filled.fillna(0.0)
+        denominator = denominator + w * filled.notna()  # 지역 전체가 빈 항목은 0 -> 가중치에서 빠짐
+    if not (denominator > 0).any():
         raise ValueError("가중치를 준 항목에 점수 데이터가 하나도 없습니다.")
-    return (numerator / denominator).rename("score_total")
+    return (numerator / denominator.where(denominator > 0)).rename("score_total")
 
 
 def build_places_scored(places: pd.DataFrame) -> pd.DataFrame:
-    """분석 결과 전체를 `docs/result-schema.md` 컬럼 순서로 만들어 반환한다 (`data/processed/places_scored.csv` 용)."""
-    _require(places, INPUT_COLUMNS)
+    """분석 결과 전체를 `docs/result-schema.md` 컬럼 순서로 만들어 반환한다 (`data/processed/places_scored.csv` 용).
+
+    `region` 이 없거나 빈 장소는 좌표로 채운다. `OPTIONAL_COLUMNS` 가 입력에 있으면 결과 끝에 붙인다.
+    """
+    _require(places, [c for c in INPUT_COLUMNS if c != "region"])
     if places["place_id"].isna().any() or places["place_id"].duplicated().any():
         raise ValueError("place_id 가 비었거나 중복됩니다.")
     bad_kinds = set(places["kind"].dropna()) - VALID_KINDS
@@ -186,10 +247,12 @@ def build_places_scored(places: pd.DataFrame) -> pd.DataFrame:
     if places[["lat", "lon"]].isna().any().any():
         raise ValueError("lat/lon 이 빈 장소가 있습니다.")
 
+    places = ensure_region(places)
     df = normalize_scores(places[INPUT_COLUMNS])
     df = df.assign(score_total=total_score(df, **DEFAULT_WEIGHTS))
     df[SCORE_COLUMNS] = df[SCORE_COLUMNS].round(4)
-    return df[OUTPUT_COLUMNS].reset_index(drop=True)
+    extra = [c for c in OPTIONAL_COLUMNS if c in places.columns]
+    return pd.concat([df[OUTPUT_COLUMNS], places[extra]], axis=1).reset_index(drop=True)
 
 
 def main(argv: list[str] | None = None) -> None:

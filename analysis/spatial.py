@@ -13,17 +13,19 @@ RAW = ROOT / "data" / "raw"
 INTERIM = ROOT / "data" / "interim"
 
 # 공원 대표 좌표는 위도·경도, 면적은 제곱미터 단위다.
+# region 은 지역 구분 ID (analysis/ab 의 ab_region 과 같은 값: jochiwon, seoul).
+# C의 점수는 이 값별로 따로 정규화한다 (docs/result-schema.md).
 PARK_COLUMNS = [
-    "place_id", "name", "kind", "district", "lat", "lon", "area_m2"
+    "place_id", "name", "kind", "district", "lat", "lon", "area_m2", "region"
 ]
 
 PARKS = [
     ("36110-00027", "제3호공원", "park", "조치원읍",
-     36.59492364, 127.3001104, 1610),
+     36.59492364, 127.3001104, 1610, "jochiwon"),
     ("36110-00035", "제13호공원", "park", "조치원읍",
-     36.60437070, 127.2915945, 1722),
+     36.60437070, 127.2915945, 1722, "jochiwon"),
     ("36110-00037", "제15호공원", "park", "조치원읍",
-     36.60150140, 127.2886644, 1722),
+     36.60150140, 127.2886644, 1722, "jochiwon"),
 ]
 
 
@@ -39,7 +41,7 @@ def load_places(parks_path=None, trails_path=None):
         # 전국길관광정보표준데이터의 조천연꽃공원 주차장 출발 코스.
         # 이정표의 추정 출발 좌표. 밀도는 출발점 주변 300m만 나타낸다.
         trail = ("trail-jocheon-cherry", "조천변 벚꽃길", "trail", "조치원읍",
-                 36.58557, 127.29981, np.nan)
+                 36.58557, 127.29981, np.nan, "jochiwon")
         parks = pd.concat([parks, pd.DataFrame([trail], columns=PARK_COLUMNS)],
                           ignore_index=True)
 
