@@ -4,11 +4,11 @@
 
 ### 오늘 걷기 좋은 곳, 데이터로 골라 드립니다
 
-**세종 조치원 공원·산책로 추천 웹 서비스**
+**서울·세종 조치원 공원·산책로 추천 웹 서비스**
 
 [![T-SUM](https://img.shields.io/badge/T--SUM-컴소레인저-8B0029.svg)]()
 [![Status](https://img.shields.io/badge/status-MVP%20개발중-yellow.svg)]()
-[![Region](https://img.shields.io/badge/지역-세종%20조치원읍-2E7D32.svg)]()
+[![Region](https://img.shields.io/badge/지역-서울·세종%20조치원읍-2E7D32.svg)]()
 
 [API 명세](docs/api-spec.md) · [결과 스키마](docs/result-schema.md) · [데이터 출처](docs/data-sources.md) · [프로젝트 계획](docs/plan.md)
 
@@ -60,10 +60,10 @@
 | 적합도 지수 산출 (`analysis/scoring.py`) | ✅ 구현 |
 | 프론트 추천 목록·카카오맵 | ⏳ 진행 예정 (카카오 JS 키 필요) |
 | 공간·대기질 분석 (`spatial.py`, `air.py`) | ⏳ 진행 예정 |
-| 실제 세종 데이터 확보 | ⏳ 출처 조사 중 |
+| 실제 서울·세종 데이터 확보 | ⏳ 출처 조사 중 |
 
 ```
-[MVP] 조치원 공원·산책로 추천  →  추천 근거·조건 필터  →  비 피하기 길찾기 (선택 확장)
+[MVP] 서울·조치원 공원·산책로 추천  →  추천 근거·조건 필터  →  비 피하기 길찾기 (선택 확장)
 ```
 
 ---
@@ -100,7 +100,7 @@
 
 ## 📚 데이터 출처
 
-공공데이터포털, 에어코리아 등 공공데이터를 사용합니다. 세종시 데이터의 출처와 이용 조건은 조사 후 확정하며, 상세 목록은 [데이터 출처](docs/data-sources.md)에 있습니다.
+공공데이터포털, 에어코리아 등 공공데이터를 사용합니다. 서울시·세종시 데이터의 출처와 이용 조건은 조사 후 확정하며, 상세 목록은 [데이터 출처](docs/data-sources.md)에 있습니다.
 원본 데이터는 라이선스에 따라 저장소에 올리지 않습니다.
 
 ---
@@ -170,7 +170,7 @@ frontend/   Next.js (TypeScript, App Router) — 추천 목록 + 카카오맵
 
 | 역할 | 하는 일 | 담당 파일 |
 |---|---|---|
-| A. 공간·대기질 분석 (김준우) | 공원·산책로 수집·정제, 장소 기본 테이블, 가로수 밀도(`tree_density`), 세종 측정소 기반 `pm10`·`pm25` 보간과 불확실성 표기 | `analysis/spatial.py`, `analysis/air.py`, `analysis/notebooks/a_*`, `analysis/notebooks/b_*` |
+| A. 공간·대기질 분석 (김준우) | 공원·산책로 수집·정제, 장소 기본 테이블, 가로수 밀도(`tree_density`), 서울·세종 측정소 기반 `pm10`·`pm25` 보간과 불확실성 표기 | `analysis/spatial.py`, `analysis/air.py`, `analysis/notebooks/a_*`, `analysis/notebooks/b_*` |
 | B. 자료 조사·발표 (노현정) | 공공데이터 출처·제공 범위·이용 조건(라이선스) 조사와 기록, README 출처 표기, 경진대회 발표 자료 | `docs/data-sources.md`, `docs/plan.md` |
 | C. 적합도 지수·백엔드 (최현우) | 접근성(`bus_stop_m`), 정규화·가중치, 민감도 분석, 산출물 병합(`places_scored.csv`), 결측·범위 검증, **백엔드 API** | `analysis/scoring.py`, `analysis/notebooks/c_*`, `backend/`, `tests/`, `docs/result-schema.md`, `docs/api-spec.md` |
 | D. 프론트·통합 (김서준) | 화면, 카카오맵 연동, 백엔드 API 호출, 전체 기능 통합, 루트 설정 | `frontend/`, 루트 설정 파일 |
