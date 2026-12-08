@@ -16,7 +16,7 @@ from urllib.request import urlopen
 import numpy as np
 import pandas as pd
 
-from analysis.scoring import INPUT_COLUMNS, DEFAULT_OUTPUT, build_places_scored
+from analysis.scoring import INPUT_COLUMNS, DEFAULT_OUTPUT, build_places_scored, ensure_region
 from analysis.spatial import INTERIM, distances_m
 
 
@@ -208,7 +208,8 @@ def refresh(frame, places, now, interim=INTERIM, output=DEFAULT_OUTPUT):
         if {"place_id", "bus_stop_m"}.issubset(old):
             old_values = old.set_index("place_id", verify_integrity=True)["bus_stop_m"]
             features["bus_stop_m"] = features["bus_stop_m"].fillna(features["place_id"].map(old_values))
-    features = features[INPUT_COLUMNS]
+    # 예전에 만든 places_spatial.csv 처럼 region 이 없으면 좌표로 채운다
+    features = ensure_region(features)[INPUT_COLUMNS]
     scored = build_places_scored(features)
 
     history = hourly.reset_index().assign(station=STATION)

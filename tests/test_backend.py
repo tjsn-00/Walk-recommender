@@ -67,6 +67,12 @@ class RecommendTest(unittest.TestCase):
             recommend(w_tree=0, w_air=0, w_access=0)
         self.assertEqual(ctx.exception.status_code, 400)
 
+    def test_region_in_response(self):
+        """샘플은 모두 조치원이라 region = jochiwon. 지역별 계산이어도 한 지역이면 결과는 예전과 같다."""
+        rows = recommend()
+        self.assertTrue(rows)
+        self.assertEqual({r["region"] for r in rows}, {"jochiwon"})
+
     def test_json_safe(self):
         """산책로의 area_m2 같은 결측은 None 으로 나가야 JSON 직렬화가 된다."""
         for row in recommend():

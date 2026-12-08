@@ -22,7 +22,7 @@ load_dotenv(BACKEND_DIR / ".env")
 
 # 점수 계산은 분석 코드와 같은 함수를 써서 결과가 어긋나지 않게 한다.
 sys.path.insert(0, str(ROOT_DIR))
-from analysis.scoring import DEFAULT_WEIGHTS, total_score  # noqa: E402
+from analysis.scoring import DEFAULT_WEIGHTS, ensure_region, total_score  # noqa: E402
 
 log = logging.getLogger("uvicorn.error")
 
@@ -49,7 +49,8 @@ def resolve_places_path() -> Path:
 
 @lru_cache(maxsize=1)
 def _read_places(path: Path, modified_ns: int, size: int) -> pd.DataFrame:
-    return pd.read_csv(path)
+    # 예전 결과 파일처럼 region 이 없으면 좌표로 채운다 (점수는 지역별로 계산하므로 꼭 필요)
+    return ensure_region(pd.read_csv(path))
 
 
 def current_places() -> pd.DataFrame:
