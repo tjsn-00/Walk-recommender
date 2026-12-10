@@ -98,6 +98,17 @@ class LoadBusStopsTest(unittest.TestCase):
             merge.load_bus_stops(path)
         self.assertIn("있는 컬럼", str(ctx.exception))
 
+    def test_skips_points_where_buses_do_not_stop(self):
+        # 실제 파일에 있는 이름·유형: 미정차, (가상), 가상정류장, 한강버스 선착장. '가상리'는 실제 지명이라 남긴다
+        path = self.dir / "mixed.csv"
+        pd.DataFrame({"정류소명": ["시청", "숭례문(미정차)", "(가상)법기터널1", "가상정류장1", "한강버스.잠실선착장", "가상리(당지방면)"],
+                      "정류소타입": ["중앙차로", "일반차로", None, None, "한강선착장", None],
+                      "Y좌표": [37.5663, 37.5600, 35.40, 36.99, 37.5189, 35.95],
+                      "X좌표": [126.9780, 126.9750, 129.10, 127.93, 127.0848, 128.94]}).to_csv(path, index=False)
+        stops = merge.load_bus_stops(path)
+        self.assertEqual(stops["stop_name"].tolist(), ["시청", "가상리(당지방면)"])
+        self.assertEqual(stops.attrs["skipped"], 4)
+
 
 class NearestAndMergeTest(unittest.TestCase):
     def stops(self) -> pd.DataFrame:
@@ -143,6 +154,7 @@ class RunTest(unittest.TestCase):
 
             scored, summary = merge.run(places_path, [stops_path], **paths)
             self.assertEqual(summary["stops"], 3)
+            self.assertEqual(summary["skipped_stops"], 0)
             self.assertEqual(summary["missing_bus_stop"], [])
             self.assertEqual(list(scored.columns), scoring.OUTPUT_COLUMNS + scoring.OPTIONAL_COLUMNS)
             self.assertFalse(scored[["bus_stop_m", "score_access", "score_total"]].isna().any().any())
