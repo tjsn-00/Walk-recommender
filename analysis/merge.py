@@ -1,0 +1,185 @@
+"""[C] 버스정류장 거리(bus_stop_m)를 계산해 A의 장소 결과와 합치고 점수를 매긴다.
+
+흐름:
+    data/interim/places_spatial_air.csv   A의 장소·가로수·대기질 결과 (analysis/ab export)
+  + data/raw/bus/ 의 정류장 파일들         서울·세종 버스정류장 위치 (csv 또는 xlsx)
+  -> data/interim/bus_stop_distance.csv   장소별 가장 가까운 정류장 거리 (정류장 파일을 줄 때만 새로 계산)
+  -> data/interim/places_features.csv     C의 입력 (scoring.INPUT_COLUMNS + 대기질 관측 정보)
+  -> data/processed/places_scored.csv     백엔드가 읽는 결과
+
+사용 (루트에서):
+    python -m analysis.merge --stops data/raw/bus/서울정류장.xlsx data/raw/bus/세종정류장.csv   # 처음, 정류장 파일이 바뀌었을 때
+    python -m analysis.merge                                                                # A가 결과를 갱신한 뒤 (거리는 저장값 재사용)
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from analysis.scoring import DEFAULT_OUTPUT, EARTH_RADIUS_M, ROOT_DIR, build_places_scored
+
+DEFAULT_PLACES = ROOT_DIR / "data" / "interim" / "places_spatial_air.csv"
+DEFAULT_DISTANCES = ROOT_DIR / "data" / "interim" / "bus_stop_distance.csv"
+DEFAULT_FEATURES = ROOT_DIR / "data" / "interim" / "places_features.csv"
+
+# 정류장 파일마다 좌표·이름 컬럼명이 다르다 (공공데이터포털, 서울 열린데이터광장, TAGO API 등)
+LAT_NAMES = ["lat", "위도", "Y좌표", "y좌표", "Y", "y", "gpslati", "GPS_Y", "latitude", "ycode"]
+LON_NAMES = ["lon", "경도", "X좌표", "x좌표", "X", "x", "gpslong", "GPS_X", "longitude", "xcode"]
+NAME_NAMES = ["정류장명", "정류소명", "nodenm", "stop_name", "name"]
+
+# 장소에서 이 범위(도) 안의 정류장만 비교한다. 약 4~5 km. 전국 파일을 넣어도 가볍게 돌도록.
+SEARCH_MARGIN_DEG = 0.05
+# 가장 가까운 정류장이 이보다 멀면 정류장 파일이 그 지역을 덮지 못했을 수 있어 알려 준다.
+WARN_DISTANCE_M = 3000.0
+
+
+def _read_table(path: Path) -> pd.DataFrame:
+    if path.suffix.lower() in {".xlsx", ".xls"}:
+        return pd.read_excel(path, dtype=str)
+    for encoding in ("utf-8-sig", "cp949"):  # 공공데이터포털 CSV 는 CP949 인 경우가 많다
+        try:
+            return pd.read_csv(path, dtype=str, encoding=encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError(f"{path.name}: 인코딩을 알 수 없습니다. UTF-8 또는 CP949 로 저장해 주세요.")
+
+
+def _pick(columns: pd.Index, names: list[str]) -> str | None:
+    by_stripped = {str(c).strip(): c for c in columns}
+    return next((by_stripped[n] for n in names if n in by_stripped), None)
+
+
+def load_bus_stops(path: str | Path) -> pd.DataFrame:
+    """정류장 파일을 읽어 `lat`, `lon`, `stop_name` 컬럼으로 반환한다.
+
+    좌표가 위경도(WGS84)가 아니라 EPSG:5179(미터 단위 X·Y)로 보이면 위경도로 바꾼다 (pyproj 필요).
+    한국 범위를 벗어난 좌표(0, 빈칸 등)는 버린다.
+    """
+    path = Path(path)
+    raw = _read_table(path)
+    lat_col, lon_col = _pick(raw.columns, LAT_NAMES), _pick(raw.columns, LON_NAMES)
+    if lat_col is None or lon_col is None:
+        raise ValueError(f"{path.name}: 위도·경도(또는 X·Y좌표) 컬럼을 찾지 못했습니다. 있는 컬럼: {list(raw.columns)}")
+    name_col = _pick(raw.columns, NAME_NAMES)
+    lat = pd.to_numeric(raw[lat_col], errors="coerce")
+    lon = pd.to_numeric(raw[lon_col], errors="coerce")
+
+    if lat.median() > 1000 and lon.median() > 1000:  # EPSG:5179 (Korea 2000 / Unified CS, 미터)
+        try:
+            from pyproj import Transformer
+        except ImportError as e:
+            raise ValueError(f"{path.name}: 좌표가 EPSG:5179 로 보여 변환에 pyproj 가 필요합니다 (pip install pyproj).") from e
+        ok = lat.notna() & lon.notna()
+        to_wgs84 = Transformer.from_crs("EPSG:5179", "EPSG:4326", always_xy=True)
+        lon_conv, lat_conv = to_wgs84.transform(lon[ok].to_numpy(), lat[ok].to_numpy())
+        lat, lon = lat.astype(float), lon.astype(float)
+        lat[ok], lon[ok] = lat_conv, lon_conv
+
+    stops = pd.DataFrame(
+        {
+            "lat": lat,
+            "lon": lon,
+            "stop_name": raw[name_col].astype(str).str.strip() if name_col is not None else None,
+        }
+    )
+    stops = stops[stops["lat"].between(33, 39) & stops["lon"].between(124, 132)]
+    if stops.empty:
+        raise ValueError(f"{path.name}: 한국 범위 안의 좌표가 있는 정류장이 없습니다. 좌표 컬럼({lat_col}, {lon_col})을 확인해 주세요.")
+    return stops.reset_index(drop=True)
+
+
+def nearest_bus_stops(places: pd.DataFrame, stops: pd.DataFrame) -> pd.DataFrame:
+    """장소별 가장 가까운 정류장까지 직선거리(`bus_stop_m`, m)와 그 정류장 이름(`nearest_stop`).
+
+    장소에서 `SEARCH_MARGIN_DEG` 안에 정류장이 하나도 없으면 결측으로 둔다.
+    """
+    s_lat = stops["lat"].to_numpy(float)
+    s_lon = stops["lon"].to_numpy(float)
+    names = stops["stop_name"].to_numpy(object)
+    dist, nearest = [], []
+    for lat, lon in places[["lat", "lon"]].to_numpy(float):
+        near = (np.abs(s_lat - lat) <= SEARCH_MARGIN_DEG) & (np.abs(s_lon - lon) <= SEARCH_MARGIN_DEG)
+        if not near.any():
+            dist.append(np.nan)
+            nearest.append(None)
+            continue
+        p1, p2 = np.radians(lat), np.radians(s_lat[near])
+        a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(s_lon[near] - lon) / 2) ** 2
+        d = 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
+        i = int(d.argmin())
+        dist.append(round(float(d[i])))
+        nearest.append(names[near][i])
+    return pd.DataFrame({"place_id": places["place_id"].to_numpy(), "bus_stop_m": dist, "nearest_stop": nearest})
+
+
+def merge_bus_stops(places: pd.DataFrame, distances: pd.DataFrame) -> pd.DataFrame:
+    """A의 장소 결과에 `bus_stop_m`을 `place_id`로 붙인다 (원래 있던 `bus_stop_m`은 정류장 계산값으로 바꾼다)."""
+    for name, df in [("장소", places), ("정류장 거리", distances)]:
+        if "place_id" not in df.columns:
+            raise ValueError(f"{name} 표에 place_id 가 없습니다.")
+        if df["place_id"].duplicated().any():
+            raise ValueError(f"{name} 표에 place_id 중복: {sorted(df.loc[df['place_id'].duplicated(), 'place_id'])[:5]}")
+    return places.drop(columns=["bus_stop_m"], errors="ignore").merge(
+        distances[["place_id", "bus_stop_m"]], on="place_id", how="left"
+    )
+
+
+def run(
+    places_path: Path = DEFAULT_PLACES,
+    stops_paths: list[Path] | None = None,
+    distances_path: Path = DEFAULT_DISTANCES,
+    features_path: Path = DEFAULT_FEATURES,
+    output: Path = DEFAULT_OUTPUT,
+) -> tuple[pd.DataFrame, dict]:
+    """정류장 거리 계산(파일을 줬을 때) -> 병합 -> 점수. (결과, 요약) 을 반환한다."""
+    places = pd.read_csv(places_path, dtype={"place_id": str}, encoding="utf-8-sig")
+    summary: dict = {"places": len(places)}
+    if stops_paths:
+        stops = pd.concat([load_bus_stops(p) for p in stops_paths], ignore_index=True)
+        summary["stops"] = len(stops)
+        distances = nearest_bus_stops(places, stops)
+        distances_path.parent.mkdir(parents=True, exist_ok=True)
+        distances.to_csv(distances_path, index=False)
+    else:
+        if not Path(distances_path).exists():
+            raise ValueError("정류장 거리 파일이 없습니다. 처음 한 번은 --stops 로 정류장 파일을 주세요.")
+        distances = pd.read_csv(distances_path, dtype={"place_id": str})
+
+    features = merge_bus_stops(places, distances)
+    features_path.parent.mkdir(parents=True, exist_ok=True)
+    features.to_csv(features_path, index=False)
+    scored = build_places_scored(features)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    scored.to_csv(output, index=False)
+
+    bus = features["bus_stop_m"]
+    summary["missing_bus_stop"] = features.loc[bus.isna(), "place_id"].tolist()
+    summary["far_bus_stop"] = features.loc[bus > WARN_DISTANCE_M, "place_id"].tolist()
+    return scored, summary
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="버스정류장 거리를 붙여 places_scored.csv 를 만든다.")
+    parser.add_argument("--places", type=Path, default=DEFAULT_PLACES, help="A의 장소 결과 (기본: data/interim/places_spatial_air.csv)")
+    parser.add_argument("--stops", type=Path, nargs="+", help="정류장 파일들 (csv/xlsx). 주면 거리를 새로 계산해 저장한다")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args(argv)
+
+    scored, s = run(args.places, args.stops, output=args.output)
+    print(f"장소 {s['places']}곳" + (f", 정류장 {s['stops']}곳 사용" if "stops" in s else ", 저장된 정류장 거리 사용"))
+    if s["missing_bus_stop"]:
+        print(f"주의: 근처({SEARCH_MARGIN_DEG}도 안)에 정류장이 없는 장소 {len(s['missing_bus_stop'])}곳: {s['missing_bus_stop'][:5]}")
+    if s["far_bus_stop"]:
+        print(f"주의: 가장 가까운 정류장이 {WARN_DISTANCE_M:.0f} m 넘는 장소 {len(s['far_bus_stop'])}곳: {s['far_bus_stop'][:5]}")
+    print(f"저장: {args.output}")
+    for region, group in scored.groupby("region"):
+        top = group.sort_values("score_total", ascending=False).head(3)
+        print(f"[{region}] 상위: " + ", ".join(f"{n}({v:.2f})" for n, v in zip(top["name"], top["score_total"])))
+
+
+if __name__ == "__main__":
+    main()
