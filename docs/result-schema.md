@@ -42,15 +42,19 @@
 
 ## 생성 방법
 
-A의 장소·가로수 밀도·미세먼지 추정치와 C의 `bus_stop_m`을 한 CSV로 합친 뒤:
+A의 장소 결과(`data/interim/places_spatial_air.csv`, `analysis/ab` export)에 C가 버스정류장 거리를 붙여 점수를 매긴다 (`analysis/merge.py`).
 
 ```powershell
-.\.venv\Scripts\python.exe -m analysis.scoring --input data/interim/places_features.csv
+# 처음, 또는 정류장 파일이 바뀌었을 때: 정류장 거리를 새로 계산
+.\.venv\Scripts\python.exe -m analysis.merge --stops data/raw/bus/<서울 정류장 파일> data/raw/bus/<세종 정류장 파일>
+# A가 결과를 갱신한 뒤: 저장된 정류장 거리를 그대로 쓰고 점수만 다시 계산
+.\.venv\Scripts\python.exe -m analysis.merge
 ```
 
-기본 출력은 `data/processed/places_scored.csv`. 입력 검증(필수 컬럼, `place_id` 중복, `kind` 값, 좌표 결측)에 걸리면 에러를 낸다.
-
-- `bus_stop_m`: `analysis.scoring.bus_stop_distance_m(places, stops)` (stops는 `lat`, `lon` 컬럼)
+- 출력은 `data/processed/places_scored.csv`(백엔드가 읽음). 중간 결과로 `data/interim/bus_stop_distance.csv`(장소별 가장 가까운 정류장과 거리), `data/interim/places_features.csv`(점수 계산 입력)를 남긴다.
+- 정류장 파일은 csv(UTF-8/CP949)·xlsx 모두 되고, `위도`·`경도` / `X좌표`·`Y좌표` 같은 컬럼명과 EPSG:5179(미터) 좌표를 알아서 맞춘다. 장소에서 약 4~5 km 안에 정류장이 없으면 `bus_stop_m`을 비우고 알려 준다.
+- 입력 검증(필수 컬럼, `place_id` 중복, `kind` 값, 좌표 결측)에 걸리면 에러를 낸다.
+- 점수만 다시 계산: `python -m analysis.scoring --input data/interim/places_features.csv`
 - `tree_density`(A): `analysis.scoring.tree_band(places["area_m2"])`가 장소별 띠의 안쪽·바깥 반경과 면적(ha)을 준다. 대표점에서 거리 `inner_m < d <= outer_m`인 가로수 수 ÷ `area_ha`
 
 ## 샘플 데이터
