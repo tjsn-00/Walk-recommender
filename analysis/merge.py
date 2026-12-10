@@ -8,8 +8,10 @@
   -> data/processed/places_scored.csv     백엔드가 읽는 결과
 
 사용 (루트에서):
-    python -m analysis.merge --stops data/raw/bus/서울정류장.xlsx data/raw/bus/세종정류장.csv   # 처음, 정류장 파일이 바뀌었을 때
-    python -m analysis.merge                                                                # A가 결과를 갱신한 뒤 (거리는 저장값 재사용)
+    # 처음, 정류장 파일이 바뀌었을 때 (서울 열린데이터광장 xlsx + 공공데이터포털 전국 csv)
+    python -m analysis.merge --stops data/raw/bus/서울시버스정류소위치정보20261102.xlsx data/raw/bus/국토교통부_전국_버스정류장_위치정보_20261109.csv
+    # A가 결과를 갱신한 뒤 (거리는 저장값 재사용)
+    python -m analysis.merge
 """
 
 from __future__ import annotations
@@ -30,6 +32,12 @@ DEFAULT_FEATURES = ROOT_DIR / "data" / "interim" / "places_features.csv"
 LAT_NAMES = ["lat", "위도", "Y좌표", "y좌표", "Y", "y", "gpslati", "GPS_Y", "latitude", "ycode"]
 LON_NAMES = ["lon", "경도", "X좌표", "x좌표", "X", "x", "gpslong", "GPS_X", "longitude", "xcode"]
 NAME_NAMES = ["정류장명", "정류소명", "nodenm", "stop_name", "name"]
+TYPE_NAMES = ["정류소타입", "정류장유형", "정류소유형", "stop_type"]
+
+# 버스를 탈 수 없는 점은 뺀다. 이름에 '미정차'(버스가 지나가기만 함), '(가상)'·'가상정류장'(노선을 그리려고 찍은 점),
+# 유형에 '선착장'(서울 파일의 한강버스 선착장). '가상리(당지방면)' 같은 실제 지명은 남는다.
+SKIP_NAME_PATTERN = r"미정차|^\(가상\)|가상정류장"
+SKIP_TYPE_PATTERN = r"선착장"
 
 # 장소에서 이 범위(도) 안의 정류장만 비교한다. 약 4~5 km. 전국 파일을 넣어도 가볍게 돌도록.
 SEARCH_MARGIN_DEG = 0.05
@@ -57,7 +65,8 @@ def load_bus_stops(path: str | Path) -> pd.DataFrame:
     """정류장 파일을 읽어 `lat`, `lon`, `stop_name` 컬럼으로 반환한다.
 
     좌표가 위경도(WGS84)가 아니라 EPSG:5179(미터 단위 X·Y)로 보이면 위경도로 바꾼다 (pyproj 필요).
-    한국 범위를 벗어난 좌표(0, 빈칸 등)는 버린다.
+    한국 범위를 벗어난 좌표(0, 빈칸 등)와 버스를 탈 수 없는 점(미정차·가상정류장·선착장)은 버린다.
+    뺀 미정차·가상정류장·선착장 수는 `stops.attrs["skipped"]`에 남긴다.
     """
     path = Path(path)
     raw = _read_table(path)
@@ -86,10 +95,18 @@ def load_bus_stops(path: str | Path) -> pd.DataFrame:
             "stop_name": raw[name_col].astype(str).str.strip() if name_col is not None else None,
         }
     )
-    stops = stops[stops["lat"].between(33, 39) & stops["lon"].between(124, 132)]
+    skip = pd.Series(False, index=raw.index)
+    if name_col is not None:
+        skip |= stops["stop_name"].str.contains(SKIP_NAME_PATTERN, regex=True, na=False)
+    type_col = _pick(raw.columns, TYPE_NAMES)
+    if type_col is not None:
+        skip |= raw[type_col].astype(str).str.contains(SKIP_TYPE_PATTERN, regex=True, na=False)
+    stops = stops[~skip & stops["lat"].between(33, 39) & stops["lon"].between(124, 132)]
     if stops.empty:
         raise ValueError(f"{path.name}: 한국 범위 안의 좌표가 있는 정류장이 없습니다. 좌표 컬럼({lat_col}, {lon_col})을 확인해 주세요.")
-    return stops.reset_index(drop=True)
+    stops = stops.reset_index(drop=True)
+    stops.attrs["skipped"] = int(skip.sum())
+    return stops
 
 
 def nearest_bus_stops(places: pd.DataFrame, stops: pd.DataFrame) -> pd.DataFrame:
@@ -139,8 +156,10 @@ def run(
     places = pd.read_csv(places_path, dtype={"place_id": str}, encoding="utf-8-sig")
     summary: dict = {"places": len(places)}
     if stops_paths:
-        stops = pd.concat([load_bus_stops(p) for p in stops_paths], ignore_index=True)
+        loaded = [load_bus_stops(p) for p in stops_paths]
+        stops = pd.concat(loaded, ignore_index=True)
         summary["stops"] = len(stops)
+        summary["skipped_stops"] = sum(s.attrs.get("skipped", 0) for s in loaded)
         distances = nearest_bus_stops(places, stops)
         distances_path.parent.mkdir(parents=True, exist_ok=True)
         distances.to_csv(distances_path, index=False)
@@ -170,7 +189,10 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     scored, s = run(args.places, args.stops, output=args.output)
-    print(f"장소 {s['places']}곳" + (f", 정류장 {s['stops']}곳 사용" if "stops" in s else ", 저장된 정류장 거리 사용"))
+    if "stops" in s:
+        print(f"장소 {s['places']}곳, 정류장 {s['stops']}곳 사용 (미정차·가상정류장·선착장 {s['skipped_stops']}곳 제외)")
+    else:
+        print(f"장소 {s['places']}곳, 저장된 정류장 거리 사용")
     if s["missing_bus_stop"]:
         print(f"주의: 근처({SEARCH_MARGIN_DEG}도 안)에 정류장이 없는 장소 {len(s['missing_bus_stop'])}곳: {s['missing_bus_stop'][:5]}")
     if s["far_bus_stop"]:
