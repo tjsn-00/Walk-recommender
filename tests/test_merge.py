@@ -1,0 +1,170 @@
+"""analysis/merge.py 테스트 (정류장 거리 계산·병합). 실행 (루트에서): python -m unittest discover -s tests"""
+
+import math
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from analysis import merge, scoring  # noqa: E402
+
+try:  # 엑셀 읽기·좌표계 변환 라이브러리 (analysis/ab/requirements.txt). 없으면 그 테스트만 건너뛴다
+    import openpyxl  # noqa: F401
+except ImportError:
+    openpyxl = None
+try:
+    import pyproj  # noqa: F401
+except ImportError:
+    pyproj = None
+
+
+def m_to_lat(m: float) -> float:
+    return m / 110_540.0
+
+
+def m_to_lon(m: float, lat: float) -> float:
+    return m / (111_320.0 * math.cos(math.radians(lat)))
+
+
+# A 의 analysis/ab export 와 같은 13개 열
+PLACES = pd.DataFrame(
+    {
+        "place_id": ["seoul-park-1", "seoul-park-2", "36110-00027", "36110-00035"],
+        "name": ["서울공원1", "서울공원2", "제3호공원", "제13호공원"],
+        "kind": ["park"] * 4,
+        "district": ["종로구", "중구", "조치원읍", "조치원읍"],
+        "lat": [37.5700, 37.5600, 36.59492364, 36.60437070],
+        "lon": [126.9800, 126.9900, 127.3001104, 127.2915945],
+        "area_m2": [50000.0, 30000.0, 1610.0, 1722.0],
+        "tree_density": [40.0, 60.0, 11.12, 13.28],
+        "pm10": [45.0, 50.0, 30.0, 30.0],
+        "pm25": [22.0, 25.0, 15.0, 15.0],
+        "region": ["seoul", "seoul", "jochiwon", "jochiwon"],
+        "air_method": ["idw_power2", "idw_power2", "station_common", "station_common"],
+        "air_observed_at_kst": ["2026-12-10T13:00"] * 4,
+    }
+)
+
+
+class LoadBusStopsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @unittest.skipIf(openpyxl is None, "openpyxl 없음")
+    def test_seoul_xlsx_xy_columns(self):
+        # 서울 열린데이터광장 형식: X좌표 = 경도, Y좌표 = 위도
+        path = self.dir / "seoul.xlsx"
+        pd.DataFrame({"NODE_ID": ["1", "2"], "ARS_ID": ["01001", "01002"], "정류소명": ["광화문", "시청"],
+                      "X좌표": ["126.9769", "126.9780"], "Y좌표": ["37.5710", "37.5663"]}).to_excel(path, index=False)
+        stops = merge.load_bus_stops(path)
+        self.assertEqual(stops["stop_name"].tolist(), ["광화문", "시청"])
+        self.assertAlmostEqual(stops["lat"].iloc[0], 37.5710)
+        self.assertAlmostEqual(stops["lon"].iloc[0], 126.9769)
+
+    def test_national_csv_cp949_and_bad_rows(self):
+        # 공공데이터포털 형식(위도·경도), CP949 인코딩, 좌표 0·빈칸 행 섞임
+        path = self.dir / "sejong.csv"
+        pd.DataFrame({"정류장번호": ["A", "B", "C"], "정류장명": ["조치원역", "좌표오류", "빈칸"],
+                      "위도": ["36.6010", "0", ""], "경도": ["127.2960", "0", ""], "도시명": ["세종특별시"] * 3}
+                     ).to_csv(path, index=False, encoding="cp949")
+        stops = merge.load_bus_stops(path)
+        self.assertEqual(stops["stop_name"].tolist(), ["조치원역"])
+
+    @unittest.skipIf(pyproj is None, "pyproj 없음")
+    def test_epsg5179_is_converted(self):
+        from pyproj import Transformer
+
+        x, y = Transformer.from_crs("EPSG:4326", "EPSG:5179", always_xy=True).transform(126.9780, 37.5665)
+        path = self.dir / "tm.csv"
+        pd.DataFrame({"정류소명": ["시청"], "X좌표": [x], "Y좌표": [y]}).to_csv(path, index=False)
+        stops = merge.load_bus_stops(path)
+        self.assertAlmostEqual(stops["lat"].iloc[0], 37.5665, places=6)
+        self.assertAlmostEqual(stops["lon"].iloc[0], 126.9780, places=6)
+
+    def test_unknown_columns_lists_them(self):
+        path = self.dir / "odd.csv"
+        pd.DataFrame({"a": [1], "b": [2]}).to_csv(path, index=False)
+        with self.assertRaises(ValueError) as ctx:
+            merge.load_bus_stops(path)
+        self.assertIn("있는 컬럼", str(ctx.exception))
+
+
+class NearestAndMergeTest(unittest.TestCase):
+    def stops(self) -> pd.DataFrame:
+        # 서울공원1 북쪽 200 m, 서울공원2 동쪽 500 m, 제3호공원 남쪽 100 m (제13호공원 근처는 없음 -> 1.1 km 떨어진 제3호 쪽 정류장)
+        return pd.DataFrame(
+            {
+                "lat": [37.5700 + m_to_lat(200), 37.5600, 36.59492364 - m_to_lat(100)],
+                "lon": [126.9800, 126.9900 + m_to_lon(500, 37.56), 127.3001104],
+                "stop_name": ["정류장A", "정류장B", "정류장C"],
+            }
+        )
+
+    def test_nearest_distances(self):
+        d = merge.nearest_bus_stops(PLACES, self.stops()).set_index("place_id")
+        self.assertAlmostEqual(d.loc["seoul-park-1", "bus_stop_m"], 200, delta=2)
+        self.assertAlmostEqual(d.loc["seoul-park-2", "bus_stop_m"], 500, delta=2)
+        self.assertAlmostEqual(d.loc["36110-00027", "bus_stop_m"], 100, delta=2)
+        self.assertEqual(d.loc["36110-00027", "nearest_stop"], "정류장C")
+        self.assertGreater(d.loc["36110-00035", "bus_stop_m"], 1000)  # 서울 정류장과 섞이지 않음
+
+    def test_no_stop_nearby_is_missing(self):
+        far = pd.DataFrame({"lat": [35.18], "lon": [129.07], "stop_name": ["부산"]})
+        d = merge.nearest_bus_stops(PLACES, far)
+        self.assertTrue(d["bus_stop_m"].isna().all())
+
+    def test_merge_replaces_existing_bus_stop_m(self):
+        places = PLACES.assign(bus_stop_m=999.0)
+        out = merge.merge_bus_stops(places, merge.nearest_bus_stops(PLACES, self.stops()))
+        self.assertNotIn(999.0, out["bus_stop_m"].tolist())
+        with self.assertRaises(ValueError):
+            merge.merge_bus_stops(pd.concat([PLACES, PLACES.iloc[:1]]), merge.nearest_bus_stops(PLACES, self.stops()))
+
+
+class RunTest(unittest.TestCase):
+    def test_run_end_to_end_and_reuse_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            places_path = tmp / "places_spatial_air.csv"
+            PLACES.to_csv(places_path, index=False)
+            stops_path = tmp / "stops.csv"
+            NearestAndMergeTest().stops().rename(columns={"lat": "위도", "lon": "경도", "stop_name": "정류장명"}).to_csv(stops_path, index=False)
+            paths = dict(distances_path=tmp / "dist.csv", features_path=tmp / "features.csv", output=tmp / "scored.csv")
+
+            scored, summary = merge.run(places_path, [stops_path], **paths)
+            self.assertEqual(summary["stops"], 3)
+            self.assertEqual(summary["missing_bus_stop"], [])
+            self.assertEqual(list(scored.columns), scoring.OUTPUT_COLUMNS + scoring.OPTIONAL_COLUMNS)
+            self.assertFalse(scored[["bus_stop_m", "score_access", "score_total"]].isna().any().any())
+            # 지역별 접근성: 각 지역에서 정류장이 더 가까운 곳이 1점
+            by_id = scored.set_index("place_id")
+            self.assertEqual(by_id.loc["seoul-park-1", "score_access"], 1.0)
+            self.assertEqual(by_id.loc["36110-00027", "score_access"], 1.0)
+            self.assertIn("bus_stop_m", pd.read_csv(tmp / "features.csv").columns)
+
+            # 정류장 파일 없이 다시 돌리면 저장된 거리를 쓴다
+            again, summary2 = merge.run(places_path, None, **paths)
+            np.testing.assert_allclose(again["score_total"], scored["score_total"])
+            self.assertNotIn("stops", summary2)
+
+    def test_run_without_cache_explains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            PLACES.to_csv(tmp / "p.csv", index=False)
+            with self.assertRaises(ValueError) as ctx:
+                merge.run(tmp / "p.csv", None, distances_path=tmp / "none.csv", features_path=tmp / "f.csv", output=tmp / "o.csv")
+            self.assertIn("--stops", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
