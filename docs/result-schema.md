@@ -45,11 +45,16 @@
 A의 장소 결과(`data/interim/places_spatial_air.csv`, `analysis/ab` export)에 C가 버스정류장 거리를 붙여 점수를 매긴다 (`analysis/merge.py`).
 
 ```powershell
-# 처음, 또는 정류장 파일이 바뀌었을 때: 정류장 거리를 새로 계산
+# 준비 (한 번): 서울 xlsx 를 읽는 openpyxl, EPSG:5179 변환용 pyproj
+.\.venv\Scripts\python.exe -m pip install -r analysis/ab/requirements.txt
+# 처음, 정류장 파일이 바뀌었을 때, A가 장소를 추가·삭제했을 때: 정류장 거리를 새로 계산
 .\.venv\Scripts\python.exe -m analysis.merge --stops data/raw/bus/서울시버스정류소위치정보20261102.xlsx data/raw/bus/국토교통부_전국_버스정류장_위치정보_20261109.csv
-# A가 결과를 갱신한 뒤: 저장된 정류장 거리를 그대로 쓰고 점수만 다시 계산
+# A가 같은 장소들의 결과(미세먼지 등)를 갱신한 뒤: 저장된 정류장 거리를 그대로 쓰고 점수만 다시 계산
 .\.venv\Scripts\python.exe -m analysis.merge
 ```
+
+- openpyxl·pyproj는 `analysis/ab/requirements.txt`에 이미 있는 패키지라 새 의존성은 아니다. `analysis/requirements.txt`에도 넣을지는 팀이 정한다.
+- 저장된 정류장 거리에 없는 장소(A가 새로 추가한 장소)는 "정류장 없음"과 따로 "`--stops`로 다시 계산하세요"라고 알려 준다.
 
 - 출력은 `data/processed/places_scored.csv`(백엔드가 읽음). 중간 결과로 `data/interim/bus_stop_distance.csv`(장소별 가장 가까운 정류장과 거리), `data/interim/places_features.csv`(점수 계산 입력)를 남긴다.
 - 정류장 파일은 csv(UTF-8/CP949)·xlsx 모두 되고, `위도`·`경도` / `X좌표`·`Y좌표` 같은 컬럼명과 EPSG:5179(미터) 좌표를 알아서 맞춘다. 버스를 탈 수 없는 점(이름에 `미정차`·`(가상)`·`가상정류장`, 유형에 `선착장`)은 뺀다. 장소에서 약 4~5 km 안에 정류장이 없으면 `bus_stop_m`을 비우고 알려 준다.
