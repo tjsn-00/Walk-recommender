@@ -18,12 +18,13 @@ SEOUL = "강남구 강동구 강북구 강서구 관악구 광진구 구로구 �
 REGIONS = {"jochiwon": ("세종", ["조치원읍"]), "seoul": ("서울", SEOUL)}
 
 
-def fetch(key, service, **params):
+def fetch(key, service, *, timeout=25, **params):
+    # timeout: 웹앱 요청 중에 부르는 백엔드(backend/live_air.py)는 더 짧게 기다린다
     query = urlencode(
         dict(serviceKey=unquote(key.strip()), returnType="json", pageNo=1, **params)
     )
     try:
-        with urlopen(BASE + service + "?" + query, timeout=25) as response:
+        with urlopen(BASE + service + "?" + query, timeout=timeout) as response:
             payload = json.load(response)["response"]
         code = str(payload["header"]["resultCode"])
         if code not in ("00", "0"):

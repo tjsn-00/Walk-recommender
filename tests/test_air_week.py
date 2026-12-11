@@ -115,7 +115,7 @@ class AirWeekTest(unittest.TestCase):
             stamp = base_ns + step * 1_000_000_000
             os.utime(path, ns=(stamp, stamp))
 
-        with patch.dict("os.environ", {"PLACES_PATH": str(path)}):
+        with patch.dict("os.environ", {"PLACES_PATH": str(path), "AIRKOREA_SERVICE_KEY": ""}):
             write(0)
             self.assertTrue(main.current_places().pm10.eq(33).all())
             scored["pm10"] = 42
