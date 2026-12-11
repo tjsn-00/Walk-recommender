@@ -127,23 +127,6 @@ def tree_band(area_m2: pd.Series, band_m: float = TREE_BAND_M) -> pd.DataFrame:
     )
 
 
-def bus_stop_distance_m(places: pd.DataFrame, stops: pd.DataFrame) -> pd.Series:
-    """각 장소에서 가장 가까운 버스정류장까지 직선거리(m, haversine). `stops`는 `lat`, `lon` 컬럼이 필요하다."""
-    _require(places, ["lat", "lon"])
-    _require(stops, ["lat", "lon"])
-    stops = stops.dropna(subset=["lat", "lon"])
-    if stops.empty:
-        raise ValueError("좌표가 있는 버스정류장이 없습니다.")
-
-    p_lat = np.radians(_as_float(places["lat"]).to_numpy())[:, None]
-    p_lon = np.radians(_as_float(places["lon"]).to_numpy())[:, None]
-    s_lat = np.radians(_as_float(stops["lat"]).to_numpy())[None, :]
-    s_lon = np.radians(_as_float(stops["lon"]).to_numpy())[None, :]
-    a = np.sin((s_lat - p_lat) / 2) ** 2 + np.cos(p_lat) * np.cos(s_lat) * np.sin((s_lon - p_lon) / 2) ** 2
-    dist = 2 * EARTH_RADIUS_M * np.arcsin(np.sqrt(a))
-    return pd.Series(dist.min(axis=1), index=places.index, name="bus_stop_m")
-
-
 def robust_minmax(values: pd.Series, higher_is_better: bool = True) -> pd.Series:
     """극단값을 상자그림 수염 끝으로 맞춘 뒤 0~1로 정규화한다.
 

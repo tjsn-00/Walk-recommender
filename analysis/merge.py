@@ -7,10 +7,12 @@
   -> data/interim/places_features.csv     C의 입력 (scoring.INPUT_COLUMNS + 대기질 관측 정보)
   -> data/processed/places_scored.csv     백엔드가 읽는 결과
 
+준비: pip install -r analysis/ab/requirements.txt  (서울 xlsx 를 읽는 openpyxl, EPSG:5179 변환용 pyproj 포함)
+
 사용 (루트에서):
-    # 처음, 정류장 파일이 바뀌었을 때 (서울 열린데이터광장 xlsx + 공공데이터포털 전국 csv)
+    # 처음, 정류장 파일이 바뀌었을 때, A가 장소를 추가했을 때 (서울 열린데이터광장 xlsx + 공공데이터포털 전국 csv)
     python -m analysis.merge --stops data/raw/bus/서울시버스정류소위치정보20261102.xlsx data/raw/bus/국토교통부_전국_버스정류장_위치정보_20261109.csv
-    # A가 결과를 갱신한 뒤 (거리는 저장값 재사용)
+    # A가 같은 장소들의 결과를 갱신한 뒤 (거리는 저장값 재사용)
     python -m analysis.merge
 """
 
@@ -47,7 +49,13 @@ WARN_DISTANCE_M = 3000.0
 
 def _read_table(path: Path) -> pd.DataFrame:
     if path.suffix.lower() in {".xlsx", ".xls"}:
-        return pd.read_excel(path, dtype=str)
+        try:
+            return pd.read_excel(path, dtype=str)
+        except ImportError as e:  # 엑셀을 읽는 openpyxl 이 없을 때
+            raise ValueError(
+                f"{path.name}: 엑셀을 읽는 패키지가 없습니다 ({e}). "
+                "pip install -r analysis/ab/requirements.txt 로 설치하거나 파일을 CSV 로 저장해 주세요."
+            ) from e
     for encoding in ("utf-8-sig", "cp949"):  # 공공데이터포털 CSV 는 CP949 인 경우가 많다
         try:
             return pd.read_csv(path, dtype=str, encoding=encoding)
@@ -81,7 +89,7 @@ def load_bus_stops(path: str | Path) -> pd.DataFrame:
         try:
             from pyproj import Transformer
         except ImportError as e:
-            raise ValueError(f"{path.name}: 좌표가 EPSG:5179 로 보여 변환에 pyproj 가 필요합니다 (pip install pyproj).") from e
+            raise ValueError(f"{path.name}: 좌표가 EPSG:5179 로 보여 변환에 pyproj 가 필요합니다 (pip install -r analysis/ab/requirements.txt).") from e
         ok = lat.notna() & lon.notna()
         to_wgs84 = Transformer.from_crs("EPSG:5179", "EPSG:4326", always_xy=True)
         lon_conv, lat_conv = to_wgs84.transform(lon[ok].to_numpy(), lat[ok].to_numpy())
@@ -175,8 +183,11 @@ def run(
     output.parent.mkdir(parents=True, exist_ok=True)
     scored.to_csv(output, index=False)
 
+    # 저장된 거리 파일에 없는 장소(A가 새로 추가한 장소)는 정류장이 없는 게 아니라 거리 파일이 오래된 것이다
+    stale = ~features["place_id"].isin(distances["place_id"])
     bus = features["bus_stop_m"]
-    summary["missing_bus_stop"] = features.loc[bus.isna(), "place_id"].tolist()
+    summary["stale_distance"] = features.loc[stale, "place_id"].tolist()
+    summary["missing_bus_stop"] = features.loc[bus.isna() & ~stale, "place_id"].tolist()
     summary["far_bus_stop"] = features.loc[bus > WARN_DISTANCE_M, "place_id"].tolist()
     return scored, summary
 
@@ -193,6 +204,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"장소 {s['places']}곳, 정류장 {s['stops']}곳 사용 (미정차·가상정류장·선착장 {s['skipped_stops']}곳 제외)")
     else:
         print(f"장소 {s['places']}곳, 저장된 정류장 거리 사용")
+    if s["stale_distance"]:
+        print(f"주의: 저장된 정류장 거리에 없는 장소 {len(s['stale_distance'])}곳: {s['stale_distance'][:5]}"
+              " -> 장소가 바뀌었으니 --stops 로 정류장 거리를 다시 계산하세요.")
     if s["missing_bus_stop"]:
         print(f"주의: 근처({SEARCH_MARGIN_DEG}도 안)에 정류장이 없는 장소 {len(s['missing_bus_stop'])}곳: {s['missing_bus_stop'][:5]}")
     if s["far_bus_stop"]:
