@@ -1,6 +1,8 @@
 import io
 import json
+import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -103,14 +105,24 @@ class AirWeekTest(unittest.TestCase):
         dummy = self.places.assign(pm10=33, pm25=20, bus_stop_m=100)
         scored = air.build_places_scored(dummy)
         scored["air_observed_at_kst"] = now
-        with patch.dict("os.environ", {"PLACES_PATH": str(path)}):
+        base_ns = time.time_ns()
+
+        def write(step):
+            # 백엔드는 수정 시각·크기가 바뀌어야 파일을 다시 읽는다. 같은 크기 파일을 아주 짧은 간격으로 다시 쓰면
+            # 수정 시각까지 같게 찍힐 수 있어(파일 시스템 시각 단위) 테스트가 가끔 실패했다.
+            # 실제로는 한 시간 간격으로 쓰므로, 테스트에서만 수정 시각을 1초씩 벌린다.
             air.write_csv(scored, path)
+            stamp = base_ns + step * 1_000_000_000
+            os.utime(path, ns=(stamp, stamp))
+
+        with patch.dict("os.environ", {"PLACES_PATH": str(path)}):
+            write(0)
             self.assertTrue(main.current_places().pm10.eq(33).all())
             scored["pm10"] = 42
-            air.write_csv(scored, path)
+            write(1)
             self.assertTrue(main.current_places().pm10.eq(42).all())
             scored["air_observed_at_kst"] = now - pd.Timedelta(hours=4)
-            air.write_csv(scored, path)
+            write(2)
             self.assertTrue(main.current_places().score_air.isna().all())
 
     def test_model_is_separate(self):
