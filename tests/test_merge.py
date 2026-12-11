@@ -1,6 +1,7 @@
 """analysis/merge.py 테스트 (정류장 거리 계산·병합). 실행 (루트에서): python -m unittest discover -s tests"""
 
 import math
+import os
 import sys
 import tempfile
 import unittest
@@ -193,6 +194,15 @@ class RunTest(unittest.TestCase):
             self.assertEqual(summary3["stale_distance"], ["seoul-park-new"])
             self.assertEqual(summary3["missing_bus_stop"], [])
 
+    def test_writes_leave_no_temp_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            PLACES.to_csv(tmp / "p.csv", index=False)
+            stops_path = tmp / "stops.csv"
+            NearestAndMergeTest().stops().to_csv(stops_path, index=False)
+            merge.run(tmp / "p.csv", [stops_path], distances_path=tmp / "d.csv", features_path=tmp / "f.csv", output=tmp / "o.csv")
+            self.assertEqual(sorted(p.name for p in tmp.iterdir()), ["d.csv", "f.csv", "o.csv", "p.csv", "stops.csv"])
+
     def test_run_without_cache_explains(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -200,6 +210,49 @@ class RunTest(unittest.TestCase):
             with self.assertRaises(ValueError) as ctx:
                 merge.run(tmp / "p.csv", None, distances_path=tmp / "none.csv", features_path=tmp / "f.csv", output=tmp / "o.csv")
             self.assertIn("--stops", str(ctx.exception))
+
+
+class WatchTest(unittest.TestCase):
+    """--watch: A의 장소 결과가 바뀔 때만 다시 만든다. 기다리는 동안의 일은 가짜 sleep 으로 흉내 낸다."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        self.places_path = self.dir / "places_spatial_air.csv"
+        self.stops_path = self.dir / "stops.csv"
+        NearestAndMergeTest().stops().to_csv(self.stops_path, index=False)
+        self.kw = dict(output=self.dir / "scored.csv", distances_path=self.dir / "dist.csv",
+                       features_path=self.dir / "features.csv", interval=0)
+
+    def write_places(self, df: pd.DataFrame, step: int) -> None:
+        df.to_csv(self.places_path, index=False)
+        stamp = 1_700_000_000_000_000_000 + step * 1_000_000_000  # 수정 시각을 확실히 다르게 (파일 시스템 시각 단위와 무관하게)
+        os.utime(self.places_path, ns=(stamp, stamp))
+
+    def run_watch(self, cycles: int, events: dict) -> int:
+        sleeps = []
+
+        def fake_sleep(_):
+            sleeps.append(1)
+            events.get(len(sleeps), lambda: None)()
+
+        with mock.patch("builtins.print"):
+            return merge.watch(self.places_path, [self.stops_path], cycles=cycles, sleep=fake_sleep, **self.kw)
+
+    def test_reruns_only_when_places_file_changes(self):
+        done = self.run_watch(5, {
+            1: lambda: self.write_places(PLACES, 1),                    # 처음엔 파일이 없다가 A의 수집이 만든다
+            3: lambda: self.write_places(PLACES.assign(pm10=80.0), 2),  # 한 시간 뒤 미세먼지가 바뀐다
+        })
+        self.assertEqual(done, 2)  # 파일이 생겼을 때, 바뀌었을 때 한 번씩. 그대로인 확인에서는 다시 만들지 않는다
+        self.assertTrue((pd.read_csv(self.kw["output"])["pm10"] == 80.0).all())
+
+    def test_keeps_watching_after_failure(self):
+        pd.DataFrame({"a": [1]}).to_csv(self.places_path, index=False)  # 잘못된 형식의 장소 결과
+        done = self.run_watch(3, {1: lambda: self.write_places(PLACES, 2)})  # 고쳐진 파일이 다시 들어온다
+        self.assertEqual(done, 1)
+        self.assertEqual(len(pd.read_csv(self.kw["output"])), len(PLACES))
 
 
 if __name__ == "__main__":
