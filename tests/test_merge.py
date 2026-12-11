@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -98,6 +99,14 @@ class LoadBusStopsTest(unittest.TestCase):
             merge.load_bus_stops(path)
         self.assertIn("있는 컬럼", str(ctx.exception))
 
+    def test_missing_excel_package_explains_install(self):
+        path = self.dir / "seoul.xlsx"
+        path.write_bytes(b"")
+        with mock.patch.object(merge.pd, "read_excel", side_effect=ImportError("Missing optional dependency 'openpyxl'")):
+            with self.assertRaises(ValueError) as ctx:
+                merge.load_bus_stops(path)
+        self.assertIn("analysis/ab/requirements.txt", str(ctx.exception))
+
     def test_skips_points_where_buses_do_not_stop(self):
         # 실제 파일에 있는 이름·유형: 미정차, (가상), 가상정류장, 한강버스 선착장. '가상리'는 실제 지명이라 남긴다
         path = self.dir / "mixed.csv"
@@ -134,6 +143,12 @@ class NearestAndMergeTest(unittest.TestCase):
         d = merge.nearest_bus_stops(PLACES, far)
         self.assertTrue(d["bus_stop_m"].isna().all())
 
+    def test_stops_without_coordinates_are_ignored(self):
+        stops = pd.concat([self.stops(), pd.DataFrame({"lat": [np.nan], "lon": [np.nan], "stop_name": ["좌표없음"]})], ignore_index=True)
+        d = merge.nearest_bus_stops(PLACES, stops).set_index("place_id")
+        self.assertNotIn("좌표없음", d["nearest_stop"].tolist())
+        self.assertAlmostEqual(d.loc["seoul-park-1", "bus_stop_m"], 200, delta=2)
+
     def test_merge_replaces_existing_bus_stop_m(self):
         places = PLACES.assign(bus_stop_m=999.0)
         out = merge.merge_bus_stops(places, merge.nearest_bus_stops(PLACES, self.stops()))
@@ -156,6 +171,7 @@ class RunTest(unittest.TestCase):
             self.assertEqual(summary["stops"], 3)
             self.assertEqual(summary["skipped_stops"], 0)
             self.assertEqual(summary["missing_bus_stop"], [])
+            self.assertEqual(summary["stale_distance"], [])
             self.assertEqual(list(scored.columns), scoring.OUTPUT_COLUMNS + scoring.OPTIONAL_COLUMNS)
             self.assertFalse(scored[["bus_stop_m", "score_access", "score_total"]].isna().any().any())
             # 지역별 접근성: 각 지역에서 정류장이 더 가까운 곳이 1점
@@ -168,6 +184,14 @@ class RunTest(unittest.TestCase):
             again, summary2 = merge.run(places_path, None, **paths)
             np.testing.assert_allclose(again["score_total"], scored["score_total"])
             self.assertNotIn("stops", summary2)
+            self.assertEqual(summary2["stale_distance"], [])
+
+            # A가 장소를 새로 추가했는데 --stops 없이 돌리면: '정류장 없음'이 아니라 '거리 파일이 오래됨'으로 따로 알린다
+            new = PLACES.iloc[[0]].assign(place_id="seoul-park-new", name="새공원")
+            pd.concat([PLACES, new], ignore_index=True).to_csv(places_path, index=False)
+            _, summary3 = merge.run(places_path, None, **paths)
+            self.assertEqual(summary3["stale_distance"], ["seoul-park-new"])
+            self.assertEqual(summary3["missing_bus_stop"], [])
 
     def test_run_without_cache_explains(self):
         with tempfile.TemporaryDirectory() as tmp:
