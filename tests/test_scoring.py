@@ -152,15 +152,7 @@ class BuildPlacesScoredTest(unittest.TestCase):
 
 
 class SpatialHelpersTest(unittest.TestCase):
-    def test_bus_stop_distance(self):
-        places = pd.DataFrame({"lat": [36.6010, 36.6010], "lon": [127.2960, 127.3060]})
-        stops = pd.DataFrame({"lat": [36.6010, np.nan, 36.6100], "lon": [127.2960, 127.0, 127.2960]})
-        d = scoring.bus_stop_distance_m(places, stops)
-        self.assertAlmostEqual(d.iloc[0], 0.0, places=6)
-        # 경도 0.01도 ≈ 894 m (위도 36.6도), 위도 0.009도 ≈ 1001 m -> 더 가까운 쪽
-        self.assertAlmostEqual(d.iloc[1], 893.7, delta=2)
-        with self.assertRaises(ValueError):
-            scoring.bus_stop_distance_m(places, stops.iloc[[1]])
+    # 버스정류장 거리는 analysis/merge.py 의 nearest_bus_stops 하나로 계산한다 (tests/test_merge.py)
 
     def test_tree_band(self):
         band = scoring.tree_band(pd.Series([math.pi * 100**2, np.nan]))
