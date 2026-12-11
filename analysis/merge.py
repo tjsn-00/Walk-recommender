@@ -14,11 +14,16 @@
     python -m analysis.merge --stops data/raw/bus/서울시버스정류소위치정보20261102.xlsx data/raw/bus/국토교통부_전국_버스정류장_위치정보_20261109.csv
     # A가 같은 장소들의 결과를 갱신한 뒤 (거리는 저장값 재사용)
     python -m analysis.merge
+    # 실시간: A의 수집(python -m analysis.ab.collect --watch)과 같이 켜 둔다. 장소 결과가 바뀔 때마다 점수를 다시 만든다
+    python -m analysis.merge --watch --stops <서울 정류장 파일> <전국 정류장 파일>
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import time
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +50,20 @@ SKIP_TYPE_PATTERN = r"선착장"
 SEARCH_MARGIN_DEG = 0.05
 # 가장 가까운 정류장이 이보다 멀면 정류장 파일이 그 지역을 덮지 못했을 수 있어 알려 준다.
 WARN_DISTANCE_M = 3000.0
+# --watch 에서 A의 장소 결과가 바뀌었는지 확인하는 간격(초). A의 수집은 한 시간에 한 번 파일을 바꾼다.
+WATCH_SECONDS = 60
+
+
+def _write_csv(df: pd.DataFrame, path: Path) -> None:
+    """임시 파일에 다 쓴 뒤 한 번에 바꾼다. 백엔드가 쓰다 만 파일을 읽지 않게 하려는 것."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        df.to_csv(tmp, index=False)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _read_table(path: Path) -> pd.DataFrame:
@@ -169,19 +188,16 @@ def run(
         summary["stops"] = len(stops)
         summary["skipped_stops"] = sum(s.attrs.get("skipped", 0) for s in loaded)
         distances = nearest_bus_stops(places, stops)
-        distances_path.parent.mkdir(parents=True, exist_ok=True)
-        distances.to_csv(distances_path, index=False)
+        _write_csv(distances, distances_path)
     else:
         if not Path(distances_path).exists():
             raise ValueError("정류장 거리 파일이 없습니다. 처음 한 번은 --stops 로 정류장 파일을 주세요.")
         distances = pd.read_csv(distances_path, dtype={"place_id": str})
 
     features = merge_bus_stops(places, distances)
-    features_path.parent.mkdir(parents=True, exist_ok=True)
-    features.to_csv(features_path, index=False)
+    _write_csv(features, features_path)
     scored = build_places_scored(features)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    scored.to_csv(output, index=False)
+    _write_csv(scored, output)
 
     # 저장된 거리 파일에 없는 장소(A가 새로 추가한 장소)는 정류장이 없는 게 아니라 거리 파일이 오래된 것이다
     stale = ~features["place_id"].isin(distances["place_id"])
@@ -192,14 +208,59 @@ def run(
     return scored, summary
 
 
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="버스정류장 거리를 붙여 places_scored.csv 를 만든다.")
-    parser.add_argument("--places", type=Path, default=DEFAULT_PLACES, help="A의 장소 결과 (기본: data/interim/places_spatial_air.csv)")
-    parser.add_argument("--stops", type=Path, nargs="+", help="정류장 파일들 (csv/xlsx). 주면 거리를 새로 계산해 저장한다")
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args(argv)
+def _stamp(path: Path) -> tuple[int, int] | None:
+    """파일이 바뀌었는지 볼 표식 (수정 시각, 크기). 파일이 없으면 None."""
+    try:
+        stat = Path(path).stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
 
-    scored, s = run(args.places, args.stops, output=args.output)
+
+def watch(
+    places_path: Path = DEFAULT_PLACES,
+    stops_paths: list[Path] | None = None,
+    output: Path = DEFAULT_OUTPUT,
+    interval: float = WATCH_SECONDS,
+    cycles: int | None = None,
+    sleep=time.sleep,
+    **paths,
+) -> int:
+    """A의 장소 결과 파일이 바뀔 때마다 run() 을 다시 돌린다. 백엔드는 바뀐 places_scored.csv 를 알아서 다시 읽는다.
+
+    정류장 파일을 주면 매번 거리도 다시 계산해서, A가 장소를 추가해도 정류장 거리가 빠지지 않는다 (한 번에 2초 안팎).
+    실패하면(파일이 열려 있음, 잘못된 값 등) 다음 확인 때 다시 시도한다. `cycles`·`sleep` 은 테스트용.
+    다시 만든 횟수를 반환한다.
+    """
+    last = None
+    last_note = None
+    done = 0
+    checked = 0
+    while cycles is None or checked < cycles:
+        checked += 1
+        stamp = _stamp(places_path)
+        note = None
+        if stamp is None:
+            note = f"{places_path} 가 아직 없습니다. A의 수집이 파일을 만들 때까지 기다립니다."
+        elif stamp != last:
+            try:
+                scored, summary = run(places_path, stops_paths, output=output, **paths)
+            except (ValueError, OSError, KeyError) as e:
+                note = f"갱신 실패: {e} -> {interval:.0f}초 뒤 다시 시도합니다."
+            else:
+                last = stamp
+                done += 1
+                print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] 장소 결과가 바뀌어 점수를 다시 만들었습니다.", flush=True)
+                _report(scored, summary, output)
+        if note and note != last_note:  # 같은 안내를 1분마다 되풀이하지 않는다
+            print(note, flush=True)
+        last_note = note
+        if cycles is None or checked < cycles:
+            sleep(interval)
+    return done
+
+
+def _report(scored: pd.DataFrame, s: dict, output: Path) -> None:
     if "stops" in s:
         print(f"장소 {s['places']}곳, 정류장 {s['stops']}곳 사용 (미정차·가상정류장·선착장 {s['skipped_stops']}곳 제외)")
     else:
@@ -211,10 +272,30 @@ def main(argv: list[str] | None = None) -> None:
         print(f"주의: 근처({SEARCH_MARGIN_DEG}도 안)에 정류장이 없는 장소 {len(s['missing_bus_stop'])}곳: {s['missing_bus_stop'][:5]}")
     if s["far_bus_stop"]:
         print(f"주의: 가장 가까운 정류장이 {WARN_DISTANCE_M:.0f} m 넘는 장소 {len(s['far_bus_stop'])}곳: {s['far_bus_stop'][:5]}")
-    print(f"저장: {args.output}")
+    print(f"저장: {output}")
     for region, group in scored.groupby("region"):
         top = group.sort_values("score_total", ascending=False).head(3)
-        print(f"[{region}] 상위: " + ", ".join(f"{n}({v:.2f})" for n, v in zip(top["name"], top["score_total"])))
+        print(f"[{region}] 상위: " + ", ".join(f"{n}({v:.2f})" for n, v in zip(top["name"], top["score_total"])), flush=True)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="버스정류장 거리를 붙여 places_scored.csv 를 만든다.")
+    parser.add_argument("--places", type=Path, default=DEFAULT_PLACES, help="A의 장소 결과 (기본: data/interim/places_spatial_air.csv)")
+    parser.add_argument("--stops", type=Path, nargs="+", help="정류장 파일들 (csv/xlsx). 주면 거리를 새로 계산해 저장한다")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--watch", action="store_true", help="켜 둔 동안 A의 장소 결과가 바뀔 때마다 다시 만든다 (종료: Ctrl+C)")
+    parser.add_argument("--interval", type=float, default=WATCH_SECONDS, help="--watch 확인 간격(초)")
+    args = parser.parse_args(argv)
+
+    if args.watch:
+        print(f"{args.places} 를 {args.interval:.0f}초마다 확인합니다. 종료: Ctrl+C", flush=True)
+        try:
+            watch(args.places, args.stops, output=args.output, interval=args.interval)
+        except KeyboardInterrupt:
+            print("자동 갱신을 멈췄습니다.")
+        return
+    scored, s = run(args.places, args.stops, output=args.output)
+    _report(scored, s, args.output)
 
 
 if __name__ == "__main__":
