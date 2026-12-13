@@ -3,11 +3,13 @@
 실제 API 대신 가짜 응답을 쓴다. 실행 (루트에서): python -m unittest discover -s tests
 """
 
+import http.client
 import io
 import json
 import math
 import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -56,18 +58,28 @@ def readings(hour: str) -> dict:
     }
 
 
-class FakePortal:
-    """공공데이터포털 흉내. 서비스별 호출 수를 센다."""
+class CutResponse(io.BytesIO):
+    """읽는 중에 연결이 끊긴 응답."""
 
-    def __init__(self, hour: str, fail: bool = False):
-        self.hour, self.fail, self.calls = hour, fail, []
+    def read(self, *args):
+        raise http.client.IncompleteRead(self.getvalue())
+
+
+class FakePortal:
+    """공공데이터포털 흉내. 서비스별 호출 수를 센다.
+
+    fail: 모든 호출 실패, broken: 이 서비스만 실패, cut: 응답이 중간에 끊김
+    """
+
+    def __init__(self, hour: str, fail: bool = False, broken=(), cut: bool = False):
+        self.hour, self.fail, self.broken, self.cut, self.calls = hour, fail, set(broken), cut, []
 
     def __call__(self, url, timeout=None):
         parts = urlsplit(url)
         service = parts.path.rsplit("/", 1)[-1]
         query = {k: v[0] for k, v in parse_qs(parts.query).items()}
         self.calls.append(service)
-        if self.fail:
+        if self.fail or service in self.broken:
             raise URLError("연결 실패")
         if service == "getMsrstnList":
             items = STATIONS[query["addr"]]
@@ -76,7 +88,8 @@ class FakePortal:
         else:
             raise AssertionError(service)
         payload = {"response": {"header": {"resultCode": "00"}, "body": {"totalCount": len(items), "items": items}}}
-        return io.BytesIO(json.dumps(payload).encode())
+        body = json.dumps(payload).encode()
+        return CutResponse(body[: len(body) // 2]) if self.cut else io.BytesIO(body)
 
 
 def current_hour() -> tuple[str, float]:
@@ -165,6 +178,34 @@ class LivePmTest(unittest.TestCase):
         self.assertEqual(out.loc[2, "pm10"], 35.0)
         self.assertIsNone(live_air.status()["last_error"])
 
+    def test_station_failure_is_reported_and_retried_soon(self):
+        # '측정소정보' 활용신청을 빠뜨린 경우 등: 관측값은 받는데 측정소 좌표를 못 받음
+        portal = FakePortal(self.hour, broken={"getMsrstnList"})
+        out = self.run_live(portal)
+        self.assertEqual(out.loc[2, "air_method"], "station_common")  # 조치원은 좌표 없이도 된다
+        self.assertTrue(out.loc[[0, 1], "pm10"].isna().all())  # 서울은 추정하지 못한다
+        self.assertIn("측정소 좌표", live_air.status()["last_error"])  # /health 에 보인다
+        self.run_live(portal, now=self.now + 30)  # 1분 안에는 다시 부르지 않는다
+        self.assertEqual(portal.calls.count("getMsrstnList"), 1)
+        portal.broken.clear()
+        out = self.run_live(portal, now=self.now + live_air.RETRY_SECONDS)  # 1분 뒤 좌표만 다시 받는다
+        self.assertEqual(out.loc[1, "air_method"], "idw_power2")  # 받아 둔 관측으로 서울도 바로 추정
+        self.assertEqual(portal.calls.count("getCtprvnRltmMesureDnsty"), 2)  # 관측은 10분 동안 다시 쓴다
+        self.assertIsNone(live_air.status()["last_error"])
+
+    def test_fetch_turns_cut_response_into_value_error(self):
+        # 응답이 중간에 끊기면(IncompleteRead, OSError 아님) ValueError 로 바꿔야 파일 값으로 넘어간다
+        with mock.patch.object(collect, "urlopen", FakePortal(self.hour, cut=True)):
+            with self.assertRaises(ValueError):
+                collect.fetch("test-key", "ArpltnInforInqireSvc/getCtprvnRltmMesureDnsty", sidoName="세종")
+        self.assertIsNone(self.run_live(FakePortal(self.hour, cut=True)))
+        self.assertIsNotNone(live_air.status()["last_error"])
+
+    def test_unexpected_refresh_error_is_reported(self):
+        with mock.patch.object(live_air, "_refresh", side_effect=RuntimeError("테스트")), self.assertLogs("uvicorn.error", "ERROR"):
+            self.assertIsNone(self.run_live(FakePortal(self.hour)))
+        self.assertIn("예상 못 한 오류", live_air.status()["last_error"])
+
 
 class BackendLiveTest(unittest.TestCase):
     """백엔드가 실시간 값으로 미세먼지·점수를 바꾸는지 (샘플 데이터는 모두 조치원)."""
@@ -204,6 +245,56 @@ class BackendLiveTest(unittest.TestCase):
         for r in rows:
             self.assertEqual(r["pm10"], by_id.loc[r["place_id"], "pm10"])
             self.assertFalse(math.isnan(r["score_total"]))
+
+    def test_cut_response_keeps_file_values(self):
+        # 서버를 켤 때도 current_places()를 부른다(main.PLACES). 응답이 끊겨도 켜지고 파일 값을 써야 한다
+        portal = FakePortal(self.hour, cut=True)
+        with mock.patch.dict(os.environ, {"AIRKOREA_SERVICE_KEY": "test-key"}), mock.patch.object(collect, "urlopen", portal):
+            snapshot = main.current_places()
+        self.assertEqual(snapshot["pm10"].tolist(), main.PLACES["pm10"].tolist())
+
+    def test_unexpected_error_keeps_file_values(self):
+        with mock.patch.object(live_air, "live_pm", side_effect=RuntimeError("테스트")), self.assertLogs("uvicorn.error", "ERROR"):
+            snapshot = main.current_places()
+        self.assertEqual(snapshot["pm10"].tolist(), main.PLACES["pm10"].tolist())
+
+    def scored_file(self, tmp: str, **columns) -> str:
+        """샘플을 바꾼 결과 파일 (pm10·pm25 는 정수만, 미세먼지 관측 열은 비움). 경로를 돌려준다."""
+        frame = pd.read_csv(ROOT / "backend" / "sample" / "places_scored.sample.csv")
+        frame["pm10"], frame["pm25"] = 30, 15
+        frame["air_observed_at_kst"], frame["air_method"] = None, None
+        for name, value in columns.items():
+            frame[name] = value
+        path = Path(tmp) / "places_scored.csv"
+        frame.to_csv(path, index=False)
+        return str(path)
+
+    def test_integer_or_empty_air_columns_take_live_values(self):
+        # pandas 3에서 정수 열에 실수, 비어 있는(실수로 읽힌) 열에 글자를 넣으면 TypeError 가 나던 경우
+        lat, lon = PLACES.loc[1, ["lat", "lon"]]  # 서울 측정소 사이 (추정값이 정수가 아님)
+        d = {s["stationName"]: distance(lat, lon, float(s["dmX"]), float(s["dmY"])) for s in STATIONS["서울"]}
+        pm10 = round(blend([(d["중구"], 40.0), (d["종로구"], 60.0)]), 2)
+        portal = FakePortal(self.hour)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.scored_file(tmp, region="seoul", lat=lat, lon=lon)
+            with mock.patch.dict(os.environ, {"PLACES_PATH": path, "AIRKOREA_SERVICE_KEY": "test-key"}), \
+                    mock.patch.object(collect, "urlopen", portal):
+                rows = main.places(lat=lat, lon=lon, radius_m=1000, kind=None, region="seoul", limit=500)
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertAlmostEqual(r["pm10"], pm10)
+            self.assertEqual(r["air_method"], "idw_power2")
+
+    def test_empty_air_method_with_expired_observation(self):
+        # 인증키 없이 켤 때 3시간 만료 표시를 비어 있는 air_method 열에 넣어도 TypeError 가 나지 않아야 한다
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.scored_file(tmp, air_observed_at_kst="2026-12-01T00:00:00")
+            with mock.patch.dict(os.environ, {"PLACES_PATH": path}):
+                rows = main.places(lat=None, lon=None, radius_m=50_000, kind=None, region=None, limit=500)
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertIsNone(r["pm10"])
+            self.assertEqual(r["air_method"], "최근 3시간 내 유효 관측 없음")
 
 
 if __name__ == "__main__":
