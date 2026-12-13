@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timedelta
 from getpass import getpass
+from http.client import HTTPException
 import json
 import math
 import os
@@ -35,7 +36,8 @@ def fetch(key, service, *, timeout=25, **params):
         return items
     except HTTPError as e:
         raise ValueError(f"포털 HTTP {e.code}") from None
-    except (URLError, TimeoutError, OSError, KeyError, TypeError, json.JSONDecodeError):
+    except (URLError, TimeoutError, OSError, HTTPException, KeyError, TypeError, json.JSONDecodeError):
+        # HTTPException: 응답이 중간에 끊김(IncompleteRead) 등. OSError 가 아니라 따로 잡는다
         raise ValueError("포털 응답 형식 또는 연결을 확인하세요.") from None
 
 
