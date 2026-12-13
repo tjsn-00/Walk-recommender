@@ -22,7 +22,8 @@ load_dotenv(BACKEND_DIR / ".env")
 
 # 점수 계산은 분석 코드와 같은 함수를 써서 결과가 어긋나지 않게 한다.
 sys.path.insert(0, str(ROOT_DIR))
-from analysis.scoring import DEFAULT_WEIGHTS, REGION_CENTERS, ensure_region, total_score  # noqa: E402
+from analysis.scoring import DEFAULT_WEIGHTS, REGION_CENTERS, air_score, ensure_region, total_score  # noqa: E402
+from backend import live_air  # noqa: E402
 
 log = logging.getLogger("uvicorn.error")
 
@@ -59,16 +60,54 @@ def resolve_places_path() -> Path:
     return sample
 
 
+# 실시간 값이나 3시간 만료 표시를 나중에 넣는 열. pandas 3은 형식이 다른 값을 넣으면 TypeError 를 내서
+# (정수만 있는 pm10, 비어 있어 실수로 읽힌 air_method 등) 읽을 때 형식을 맞춘다
+AIR_NUMBER_COLUMNS = ("pm10", "pm25", "score_air")
+AIR_TEXT_COLUMNS = ("air_observed_at_kst", "air_method")
+
+
 @lru_cache(maxsize=1)
 def _read_places(path: Path, modified_ns: int, size: int) -> pd.DataFrame:
     # 예전 결과 파일처럼 region 이 없으면 좌표로 채운다 (점수는 지역별로 계산하므로 꼭 필요)
-    return ensure_region(pd.read_csv(path))
+    frame = ensure_region(pd.read_csv(path))
+    for column in AIR_NUMBER_COLUMNS:
+        if column in frame:
+            frame[column] = pd.to_numeric(frame[column], errors="coerce").astype(float)
+    for column in AIR_TEXT_COLUMNS:
+        if column in frame:
+            frame[column] = frame[column].astype(object)
+    return frame
+
+
+def with_live_air(snapshot: pd.DataFrame) -> pd.DataFrame:
+    """에어코리아 실시간 관측이 있으면 미세먼지와 점수를 그 값으로 바꾼다 (웹앱을 열 때마다 최신 정시 값).
+
+    인증키가 없거나 조회에 실패하면 파일 값을 그대로 둔다. 추정하지 못한 장소도 파일 값을 둔다.
+    """
+    try:
+        live = live_air.live_pm(snapshot)
+    except Exception:  # 실시간 쪽 오류로 웹앱 요청이나 서버 시작이 막히지 않게 한다
+        log.exception("실시간 미세먼지를 반영하지 못해 파일 값을 씁니다.")
+        return snapshot
+    if live is None:
+        return snapshot
+    got = live["pm10"].notna() & live["pm25"].notna()
+    if not got.any():
+        return snapshot
+    snapshot = snapshot.copy()
+    for column in live_air.OUTPUT_COLUMNS:
+        if column not in snapshot:
+            snapshot[column] = np.nan if column in AIR_NUMBER_COLUMNS else None
+        snapshot.loc[got, column] = live.loc[got, column]
+    snapshot["score_air"] = air_score(snapshot["pm10"], snapshot["pm25"]).round(4)
+    snapshot["score_total"] = total_score(snapshot, **DEFAULT_WEIGHTS).round(4)
+    return snapshot
 
 
 def current_places() -> pd.DataFrame:
     path = resolve_places_path()
     stat = path.stat()
-    snapshot = _read_places(path, stat.st_mtime_ns, stat.st_size)
+    snapshot = with_live_air(_read_places(path, stat.st_mtime_ns, stat.st_size))
     if "air_observed_at_kst" not in snapshot:
         return snapshot
     observed = pd.to_datetime(snapshot["air_observed_at_kst"], errors="coerce")
@@ -139,7 +178,8 @@ def to_records(df: pd.DataFrame) -> list[dict]:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok"}
+    # air.live: 인증키가 있어 실시간 조회를 하는지, latest_observed_kst: 받아 둔 가장 최근 관측 정시
+    return {"status": "ok", "air": live_air.status()}
 
 
 @app.get("/places")

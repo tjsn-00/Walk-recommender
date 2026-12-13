@@ -22,6 +22,8 @@ from analysis.scoring import total_score  # noqa: E402
 
 # 개발자 PC에 실제 분석 결과가 있어도 테스트는 항상 샘플로 돈다
 os.environ["PLACES_PATH"] = str(ROOT / "backend" / "sample" / "places_scored.sample.csv")
+# 개발자 PC의 backend/.env 인증키로 실제 미세먼지 API를 부르지 않게 한다 (실시간 조회는 tests/test_live_air.py)
+os.environ["AIRKOREA_SERVICE_KEY"] = ""
 _spec = importlib.util.spec_from_file_location("backend_main", ROOT / "backend" / "main.py")
 main = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(main)

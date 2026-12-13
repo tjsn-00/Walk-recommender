@@ -12,6 +12,8 @@ VS Code에서 프로젝트 폴더를 연다. 아래 예시는 Windows PowerShell
 
 2. 공공데이터포털에서 한국환경공단 에어코리아 대기오염정보 활용신청을 한다. 인증키를 발급받은 뒤 아래 명령을 실행한다. 터미널의 입력란에 키를 붙여넣고 Enter를 누른다. 입력 중에는 글자가 표시되지 않는다. 운영 환경에서는 환경변수 `AIRKOREA_SERVICE_KEY`도 지원한다. [공식 API 안내](https://www.data.go.kr/data/15073861/openapi.do)
 
+   > 지금은 이 명령을 쓰지 않는다(`--watch` 없이 한 번 조회도 마찬가지). `analysis.air`는 조치원 장소만으로 `data/processed/places_scored.csv`를 덮어써서 서울 장소가 빠진다. 결과 파일은 [result-schema.md](result-schema.md)의 "생성 방법"대로 만들고, 미세먼지 실시간 반영은 백엔드가 한다([api-spec.md](api-spec.md)의 "미세먼지 실시간").
+
    ```powershell
    .\.venv\Scripts\python.exe -m analysis.air --watch
    ```

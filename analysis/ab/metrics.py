@@ -47,11 +47,24 @@ def air_result(store, place, series, reference):
         WHERE h.region=? AND h.series=? AND h.stamp BETWEEN ? AND ? ORDER BY h.stamp DESC,h.name""",
         (region, series, end - 2 * 3600, end),
     )
+    return estimate_air(place, rows, reference)
+
+
+def estimate_air(place, rows, reference):
+    """같은 지역 측정소의 관측 행(stamp, name, pm10, pm25, lat, lon)으로 장소의 미세먼지를 추정한다.
+
+    최근 3개 정시를 최근 것부터 보고, 두 항목을 모두 추정할 수 있는 첫 시각의 값을 쓴다.
+    DB 없이 행만 받으므로 백엔드의 실시간 조회(backend/live_air.py)도 같은 방식으로 추정한다.
+    """
+    region = place["region"]
+    end = reference - reference % 3600
     by_time = defaultdict(list)
     for row in rows:
-        by_time[row["stamp"]].append(row)
+        if end - 2 * 3600 <= row["stamp"] <= end:
+            by_time[row["stamp"]].append(row)
     min_count = 1 if region == "jochiwon" else 2
-    for stamp, group in by_time.items():
+    for stamp in sorted(by_time, reverse=True):
+        group = by_time[stamp]
         available = []
         for row in group:
             if row["lat"] is None and min_count > 1:
