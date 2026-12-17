@@ -145,6 +145,8 @@ npm run dev
 
 카카오 지도는 `frontend/.env.local`에 `NEXT_PUBLIC_KAKAO_JS_KEY`를 넣고, 카카오 개발자 콘솔 Web 플랫폼에 `http://localhost:3000`을 등록하면 표시됩니다. 키가 없으면 안내 문구만 보입니다 (`frontend/.env.local.example` 참고).
 
+프론트는 백엔드를 같은 주소의 `/api/*`로 부르고, Next 서버가 `BACKEND_URL`(기본 `http://127.0.0.1:8000`)로 넘깁니다. 그래서 백엔드 CORS 설정 없이 동작하고, 외부에 열 때도 프론트 주소 하나만 열면 됩니다.
+
 </details>
 
 <details>
