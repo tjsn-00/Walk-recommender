@@ -10,7 +10,9 @@
 [![Status](https://img.shields.io/badge/status-MVP%20개발중-yellow.svg)]()
 [![Region](https://img.shields.io/badge/지역-서울·세종%20조치원읍-2E7D32.svg)]()
 
-[API 명세](docs/api-spec.md) · [결과 스키마](docs/result-schema.md) · [데이터 출처](docs/data-sources.md) · [프로젝트 계획](docs/plan.md)
+**[🌐 서비스 바로가기 — walk-recommender.vercel.app](https://walk-recommender.vercel.app)**
+
+[API 명세](docs/api-spec.md) · [결과 스키마](docs/result-schema.md) · [데이터 출처](docs/data-sources.md) · [조치원 가로수·대기질](docs/jochiwon-air.md) · [프로젝트 계획](docs/plan.md)
 
 </div>
 
@@ -46,8 +48,9 @@
 - 🗺️ **지도에서 한눈에** — 카카오맵 위에 추천 장소를 마커로 표시
 - 🎚️ **내 기준대로 추천** — 가로수·공기·접근성 가중치를 바꾸면 순위가 바로 다시 정렬
 - 📍 **반경 검색** — 기준 위치에서 원하는 거리 안의 장소만
-- 🔍 **추천 근거 보기** _(예정)_ — 장소별 항목 점수와 원래 값
-- 🧩 **조건 필터** _(예정)_ — 공원/산책로 등 원하는 조건으로 거르기
+- 🔍 **추천 근거 보기** — 장소별 항목 점수와 원래 값
+- 🧩 **조건 필터** — 공원/산책로 종류로 거르기
+- 🌫️ **실시간 미세먼지** — 웹앱을 열 때 에어코리아 최근 관측으로 공기 점수를 다시 계산
 
 ---
 
@@ -56,11 +59,12 @@
 | 영역 | 상태 |
 |---|---|
 | 저장소 구조·API 명세·결과 스키마 | ✅ 초안 완료 (팀 합의 중) |
-| 백엔드 API (`/health`, `/places`, `/recommend`) | ✅ 샘플 데이터로 동작 |
-| 적합도 지수 산출 (`analysis/scoring.py`) | ✅ 구현 |
-| 프론트 추천 목록·카카오맵 | ⏳ 진행 예정 (카카오 JS 키 필요) |
-| 공간·대기질 분석 (`spatial.py`, `air.py`) | ⏳ 진행 예정 |
-| 실제 서울·세종 데이터 확보 | ⏳ 출처 조사 중 |
+| 공간·대기질 분석 (`analysis/ab`) | ✅ 서울 139곳·조치원 4곳 |
+| 접근성·적합도 지수·병합 (`analysis/merge.py`, `analysis/scoring.py`) | ✅ 구현 (버스정류장 거리 포함) |
+| 백엔드 API (`/health`, `/places`, `/recommend`) | ✅ 실제 데이터로 동작 |
+| 미세먼지 실시간 반영 (에어코리아) | ✅ 백엔드에서 반영 |
+| 프론트 추천 화면·카카오맵 | ✅ 구현 |
+| 배포 (Vercel + Render 무료) | ✅ [walk-recommender.vercel.app](https://walk-recommender.vercel.app) |
 
 ```
 [MVP] 서울·조치원 공원·산책로 추천  →  추천 근거·조건 필터  →  비 피하기 길찾기 (선택 확장)
@@ -100,7 +104,14 @@
 
 ## 📚 데이터 출처
 
-공공데이터포털, 에어코리아 등 공공데이터를 사용합니다. 서울시·세종시 데이터의 출처와 이용 조건은 조사 후 확정하며, 상세 목록은 [데이터 출처](docs/data-sources.md)에 있습니다.
+공공데이터를 사용합니다.
+
+- 서울 가로수·공원: 서울 열린데이터광장 (가로수는 **공공누리 4유형**: 출처표시·상업적 이용금지·변경금지)
+- 조치원 가로수: 산림청 / 조치원 공원·길: 공공데이터포털 표준데이터
+- 버스정류장: 서울 열린데이터광장, 국토교통부 (공공데이터포털)
+- 미세먼지: 한국환경공단 에어코리아 (대기오염정보·측정소정보 API)
+
+판본과 이용 조건은 [데이터 출처](docs/data-sources.md)와 [사용 자료](analysis/ab/sources.md)에 있습니다. 분석 결과와 점수는 팀의 계산입니다.
 원본 데이터는 라이선스에 따라 저장소에 올리지 않습니다.
 
 ---
@@ -109,7 +120,8 @@
 
 - 가로수 밀도와 미세먼지는 **참고 지표**입니다. 가로수가 많아서 공기가 좋다는 식의 인과를 뜻하지 않습니다.
 - 미세먼지는 장소에서 직접 잰 값이 아니라 **측정소 기반 추정치**라서 불확실성이 있습니다.
-- 지금 화면과 API의 장소 데이터는 **가짜 샘플**입니다.
+- 미세먼지는 최근 3시간 안의 관측만 씁니다. 더 오래되면 비워 두고, 그 장소의 공기 점수는 같은 지역 장소들의 중간값으로 채웁니다.
+- 점수는 같은 지역(서울/조치원) 안의 상대 비교입니다.
 
 ---
 
@@ -131,6 +143,8 @@ cd backend
 
 - API: `http://localhost:8000/health`, `/places`, `/recommend` (자동 문서 `/docs`)
 - 분석 결과 파일이 없으면 `backend/sample/places_scored.sample.csv`(**가짜 데이터**)로 폴백합니다.
+- 실제 데이터: A의 결과를 `data/interim/places_spatial_air.csv`에, 버스정류장 파일을 `data/raw/bus/`에 두고 `analysis.merge`로 `data/processed/places_scored.csv`를 만듭니다 ([결과 스키마](docs/result-schema.md) "생성 방법").
+- 미세먼지 실시간: `backend/.env`에 `AIRKOREA_SERVICE_KEY`를 넣습니다. 공공데이터포털에서 에어코리아 **대기오염정보**와 **측정소정보** 둘 다 활용신청해야 합니다. 백엔드는 켤 때 `.env`를 읽으므로 키를 넣은 뒤 다시 켭니다.
 - 분석용 패키지: `.\.venv\Scripts\python.exe -m pip install -r analysis/requirements.txt`
 - 점수 계산: `.\.venv\Scripts\python.exe -m analysis.scoring --input <장소 특성 CSV>`
 - 테스트 (루트에서): `.\.venv\Scripts\python.exe -m unittest discover -s tests`
@@ -150,16 +164,47 @@ npm run dev
 </details>
 
 <details>
+<summary><b>☁️ 배포 (Vercel + Render 무료)</b></summary>
+
+<br>
+
+프론트는 Vercel, 백엔드는 Render 무료 요금제에 올립니다. 둘 다 `main`에 머지되면 자동으로 다시 배포됩니다.
+
+**Render (백엔드)** — Web Service, 저장소 루트 기준
+
+| 항목 | 값 |
+|---|---|
+| Build Command | `pip install -r backend/requirements.txt` |
+| Start Command | `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
+| 환경변수 | `AIRKOREA_SERVICE_KEY`, `PLACES_PATH=/etc/secrets/places_scored.csv` |
+| Secret File | `places_scored.csv` ← 로컬 `data/processed/places_scored.csv` 내용 |
+
+**Vercel (프론트)** — Root Directory `frontend`
+
+| 환경변수 | 값 |
+|---|---|
+| `NEXT_PUBLIC_KAKAO_JS_KEY` | 카카오 JS 키 |
+| `BACKEND_URL` | Render 주소 (끝에 `/` 없이) |
+
+- 데이터 파일은 커밋하지 않고 Render Secret File로 넣습니다. 데이터를 다시 만들면 Secret File 내용을 바꾸고 재배포합니다.
+- `BACKEND_URL`은 빌드 결과에 들어갑니다. 바꾼 뒤에는 Vercel에서 **Redeploy** 해야 반영됩니다. 빠뜨리면 `/api/*`가 404(`DNS_HOSTNAME_RESOLVED_PRIVATE`)를 냅니다.
+- 브라우저는 Vercel의 `/api/*`만 부르고 Vercel이 Render로 넘기므로 `CORS_ORIGINS`는 설정하지 않아도 됩니다.
+- 카카오 개발자 콘솔의 JavaScript SDK 도메인에 Vercel 주소를 등록해야 지도가 뜹니다.
+- Render 무료 서버는 15분 동안 요청이 없으면 잠들고, 다음 첫 요청은 30초~1분 걸립니다. 발표 전에 한 번 열어 둡니다.
+
+</details>
+
+<details>
 <summary><b>📁 폴더 구조</b></summary>
 
 <br>
 
 ```
-docs/       plan, data-sources, result-schema(계약 1), api-spec(계약 2)
+docs/       plan, data-sources, result-schema(계약 1), api-spec(계약 2), jochiwon-air
 data/       git 제외 (README·.gitkeep만 커밋)
-analysis/   spatial.py·air.py(A) — 함수 스텁 / scoring.py(C) — 구현됨 / notebooks/
-backend/    FastAPI (main.py, sample/ 가짜 샘플 CSV)
-tests/      unittest (scoring, backend)
+analysis/   ab/(A) 공간·대기질 분석 / merge.py·scoring.py(C) 정류장 거리·점수 / spatial.py·air.py 조치원 전용 / notebooks/
+backend/    FastAPI (main.py, live_air.py 미세먼지 실시간, sample/ 가짜 샘플 CSV)
+tests/      unittest (scoring, merge, backend, live_air)
 frontend/   Next.js (TypeScript, App Router) — 추천 목록 + 카카오맵
 ```
 
@@ -217,5 +262,3 @@ Python 3.14.7 · fastapi 0.165.0 · uvicorn 0.54.0 · pandas 3.1.1 · python-dot
 **🌳 컴소레인저 · 고려대학교 T-SUM**
 
 </div>
-
-공간·대기질 분석의 실행 방법과 최근 7일 결과 파일은 [조치원 가로수와 시간별 대기질](docs/jochiwon-air.md)에 정리했다.

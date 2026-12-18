@@ -63,12 +63,12 @@ A의 장소 결과(`data/interim/places_spatial_air.csv`, `analysis/ab` export)�
 # 준비 (한 번): 서울 xlsx 를 읽는 openpyxl, EPSG:5179 변환용 pyproj
 .\.venv\Scripts\python.exe -m pip install -r analysis/ab/requirements.txt
 # 처음, 정류장 파일이 바뀌었을 때, A가 장소를 추가·삭제했을 때: 정류장 거리를 새로 계산
-.\.venv\Scripts\python.exe -m analysis.merge --stops data/raw/bus/서울시버스정류소위치정보20261102.xlsx data/raw/bus/국토교통부_전국_버스정류장_위치정보_20261109.csv
+.\.venv\Scripts\python.exe -m analysis.merge --stops "data/raw/bus/서울시버스정류소위치정보(20261102).xlsx" "data/raw/bus/국토교통부_전국 버스정류장 위치정보_20261109.csv"
 # A가 같은 장소들의 결과(미세먼지 등)를 갱신한 뒤: 저장된 정류장 거리를 그대로 쓰고 점수만 다시 계산
 .\.venv\Scripts\python.exe -m analysis.merge
 ```
 
-- openpyxl·pyproj는 `analysis/ab/requirements.txt`에 이미 있는 패키지라 새 의존성은 아니다. `analysis/requirements.txt`에도 넣을지는 팀이 정한다.
+- openpyxl·pyproj는 `analysis/ab/requirements.txt`에 이미 있는 패키지라 새 의존성은 아니다. pyproj는 좌표가 EPSG:5179일 때만 필요하고, 지금 두 정류장 파일은 위경도라 openpyxl만 있으면 된다. `analysis/requirements.txt`에도 넣을지는 팀이 정한다.
 - 저장된 정류장 거리에 없는 장소(A가 새로 추가한 장소)는 "정류장 없음"과 따로 "`--stops`로 다시 계산하세요"라고 알려 준다.
 - 미세먼지 실시간 반영은 백엔드가 한다: 인증키(`AIRKOREA_SERVICE_KEY`)가 있으면 웹앱을 열 때마다 에어코리아 실시간 관측으로 다시 추정해 이 파일의 `pm10`·`pm25`·`score_air`·`score_total`을 덮어쓴다 ([api-spec.md](api-spec.md) "미세먼지 실시간"). 이 파일의 미세먼지는 A가 내보낸 시각의 값이다. 결과 파일은 임시 파일에 다 쓴 뒤 한 번에 바꿔서 백엔드가 쓰다 만 파일을 읽지 않는다.
 - 조치원 전용 `python -m analysis.air`(`--watch` 포함)는 조치원 장소만으로 `places_scored.csv`를 덮어쓰므로 쓰지 않는다 ([jochiwon-air.md](jochiwon-air.md)에도 적어 둠).

@@ -1,7 +1,7 @@
 # [계약 2] 백엔드 API (초안, 팀 합의 필요)
 
 - 프레임워크: FastAPI. 자동 문서: `/docs`.
-- CORS: `CORS_ORIGINS` 환경변수(쉼표로 구분)에 적은 주소만 허용한다. 비우면 `http://localhost:3000`. 배포할 때 프론트엔드 주소를 넣는다 (예: `CORS_ORIGINS=https://walk.example.com,http://localhost:3000`). 주소 끝의 `/`는 무시한다.
+- CORS: `CORS_ORIGINS` 환경변수(쉼표로 구분)에 적은 주소만 허용한다. 비우면 `http://localhost:3000`. 브라우저가 백엔드를 직접 부를 때만 필요하다 (예: `CORS_ORIGINS=https://walk.example.com,http://localhost:3000`). 주소 끝의 `/`는 무시한다. 지금 프론트는 `/api/*`를 Next 서버(배포 시 Vercel)가 백엔드로 넘기므로 설정하지 않아도 된다.
 - 데이터 로딩 순서: `PLACES_PATH` 환경변수 → `data/processed/places_scored.csv` → `backend/sample/places_scored.sample.csv`(폴백, 로그 출력).
 - 거리는 haversine(m). 응답 항목 = [result-schema.md](result-schema.md)의 컬럼 + `distance_m`.
 - 값이 없는 필드(예: 산책로의 `area_m2`)는 `null`.
