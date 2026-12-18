@@ -54,7 +54,7 @@ export default function StartPage() {
         <p>
           가로수·접근성 점수는 같은 지역 안에서 비교한 값이고, 미세먼지는 측정소 값으로 추정해 실제와 다를 수 있어요.
           가로수가 많다고 공기가 좋다는 뜻은 아니에요.{" "}
-          <a href="https://github.com/tjsn-00/Walk-recommender/blob/main/docs/data-sources.md" target="_blank" rel="noopener noreferrer">
+          <a href="https://github.com/tjsn-00/Walk-recommender/blob/main/analysis/ab/sources.md" target="_blank" rel="noopener noreferrer">
             출처 보기 ↗
           </a>
         </p>

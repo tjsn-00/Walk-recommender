@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { Place, Region } from "@/lib/types";
 import { ApiError, fetchRecommend } from "@/lib/api";
-import { REGION_CENTER, REGION_CENTER_LABEL, REGION_LABEL, KIND_LABEL, formatObserved, formatRadius, haversineKm } from "@/lib/format";
+import { REGION_CENTER, REGION_CENTER_LABEL, REGION_LABEL, KIND_LABEL, airMethodLabel, formatObserved, formatRadius, haversineKm } from "@/lib/format";
 import { parseState, toQuery, type ViewState } from "@/lib/query";
 import { DEFAULT_WEIGHTS, LEVEL_WEIGHT, allZero, presetOf, sameWeights, type Weights } from "@/lib/weights";
 import FilterBar from "./FilterBar";
@@ -182,7 +182,7 @@ export default function RecommendView() {
     list = (
       <>
         {anyStale && (
-          <p className={s.notice}>최근 3시간 안의 유효 미세먼지 관측이 없는 곳이 있어요 · 그런 곳은 가로수·접근성만으로 계산했어요.</p>
+          <p className={s.notice}>최근 3시간 안의 유효 미세먼지 관측이 없는 곳이 있어요 · 그런 곳의 공기 점수는 같은 지역 장소들의 중간값으로 채웠고, 지역 전체에 값이 없으면 공기를 빼고 계산했어요.</p>
         )}
         <ol className={`${s.list} ${loading ? s.dim : ""}`} aria-busy={loading}>
           {places.map((p, i) => (
@@ -274,7 +274,7 @@ export default function RecommendView() {
           <p className={s.airNotice}>
             <strong>미세먼지</strong>
             {observed ? ` · ${observed} 관측` : ""}
-            {observedPlace?.air_method ? ` (${observedPlace.air_method})` : ""} — 측정소 값으로 추정해 실제와 다를 수 있어요.
+            {observedPlace?.air_method ? ` (${airMethodLabel(observedPlace.air_method)})` : ""} — 측정소 값으로 추정해 실제와 다를 수 있어요.
           </p>
           {selected && <PlaceDetail place={selected} weights={state.weights} onClose={closeDetail} />}
         </div>

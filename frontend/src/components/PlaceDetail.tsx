@@ -5,6 +5,7 @@ import type { Place } from "@/lib/types";
 import {
   KIND_LABEL,
   airGrade,
+  airMethodLabel,
   formatDistance,
   formatNumber,
   formatObserved,
@@ -105,7 +106,7 @@ export default function PlaceDetail({
           </p>
           <p className={s.reasonNote}>
             {observed ? `${observed} 관측` : "관측 시각 정보 없음"}
-            {place.air_method ? ` · ${place.air_method}` : ""}. 측정소 값으로 추정해 실제와 다를 수 있어요. 환경부 예보 등급 기준으로 점수를 매겨요.
+            {place.air_method ? ` · ${airMethodLabel(place.air_method)}` : ""}. 측정소 값으로 추정해 실제와 다를 수 있어요. 환경부 예보 등급 기준으로 점수를 매겨요.
           </p>
         </section>
 

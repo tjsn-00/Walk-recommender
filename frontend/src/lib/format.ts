@@ -41,6 +41,16 @@ export function formatObserved(s: string | null | undefined): string | null {
   return `${Number(mo)}월 ${Number(d)}일 ${Number(h)}시${mi !== "00" ? ` ${Number(mi)}분` : ""}`;
 }
 
+/** air_method → 화면 문구 (analysis/ab/metrics.py 의 추정 방식). 모르는 값은 그대로 보여 준다 */
+const AIR_METHOD_LABEL: Record<string, string> = {
+  idw_power2: "주변 측정소 2~3곳으로 추정",
+  station_common: "조치원읍 측정소 값",
+};
+
+export function airMethodLabel(m: string | null | undefined): string | null {
+  return m ? (AIR_METHOD_LABEL[m] ?? m) : null;
+}
+
 export function haversineKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const R = 6371;
   const toRad = (x: number) => (x * Math.PI) / 180;
