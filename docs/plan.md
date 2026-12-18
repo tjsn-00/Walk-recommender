@@ -19,7 +19,7 @@
 ## 범위
 
 - 대상 지역: 서울특별시, 세종특별자치시 조치원읍.
-- 포함: 분석 결과(`places_scored.csv`) 생성, 추천 API, 지도 UI.
+- 포함: 분석 결과(`places_scored.csv`) 생성, 추천 API, 지도 UI, 무료 배포(프론트 Vercel, 백엔드 Render — README "배포").
 - 제외(현재): 비 피하기 길찾기(선택 확장, 4~5주차 이후 `extensions/rain-routing/` 검토), DB, Docker, CI.
 
 ## 해석 원칙
