@@ -93,10 +93,10 @@
 
 <div align="center">
 
-| 김준우 | 노현정 | 최현우 | 김서준 |
-|:--:|:--:|:--:|:--:|
-| A · 공간·대기질 분석 | B · 자료 조사·발표 | C · 적합도 지수·백엔드 | D · 프론트엔드·통합 |
-| `spatial.py` `air.py` | `docs/data-sources.md` | `scoring.py` `backend/` | `frontend/` |
+| 백선우 | 김준우 | 노현정 | 최현우 | 김서준 |
+|:--:|:--:|:--:|:--:|:--:|
+| 멘토 · 리뷰·배포 | A · 공간·대기질 분석 | B · 자료 조사·발표 | C · 적합도 지수·백엔드 | D · 프론트엔드·통합 |
+| 저장소·배포 설정 | `spatial.py` `air.py` | `docs/data-sources.md` | `scoring.py` `backend/` | `frontend/` |
 
 </div>
 
@@ -217,6 +217,7 @@ frontend/   Next.js (TypeScript, App Router) — 추천 목록 + 카카오맵
 
 | 역할 | 하는 일 | 담당 파일 |
 |---|---|---|
+| 멘토 (백선우) | 방향·설계 조언, PR 리뷰·머지, `main` 보호 규칙 관리, 배포(Vercel·Render) 설정과 운영 | 저장소 설정, 배포 설정 |
 | A. 공간·대기질 분석 (김준우) | 공원·산책로 수집·정제, 장소 기본 테이블, 가로수 밀도(`tree_density`), 서울·세종 측정소 기반 `pm10`·`pm25` 보간과 불확실성 표기 | `analysis/spatial.py`, `analysis/air.py`, `analysis/notebooks/a_*`, `analysis/notebooks/b_*` |
 | B. 자료 조사·발표 (노현정) | 공공데이터 출처·제공 범위·이용 조건(라이선스) 조사와 기록, README 출처 표기, 경진대회 발표 자료 | `docs/data-sources.md`, `docs/plan.md` |
 | C. 적합도 지수·백엔드 (최현우) | 접근성(`bus_stop_m`), 정규화·가중치, 민감도 분석, 산출물 병합(`places_scored.csv`), 결측·범위 검증, **백엔드 API** | `analysis/scoring.py`, `analysis/notebooks/c_*`, `backend/`, `tests/`, `docs/result-schema.md`, `docs/api-spec.md` |
