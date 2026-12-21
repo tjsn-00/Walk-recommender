@@ -174,6 +174,9 @@
   justify-content: space-between;
   gap: 8px;
 }
+.listBody {
+  display: contents; /* 데스크톱은 패널 전체가 스크롤, 모바일은 이 안만 스크롤 */
+}
 .list {
   list-style: none;
   display: flex;
@@ -673,16 +676,8 @@
 }
 
 @media (max-width: 767px) {
-  .app {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
   .header {
     padding: 10px 14px;
-    position: sticky;
-    top: 0;
-    z-index: 20;
   }
   .brand small,
   .locText {
@@ -692,34 +687,64 @@
     width: 100%;
     justify-content: space-between;
   }
+  /* 목록 시트 높이 --sheet 는 useSheet.ts 가 정한다. 지도는 시트가 반 넘게 올라오면 더 줄이지 않고 뒤에 가려 둔다. */
   .body {
-    display: flex;
-    flex-direction: column;
+    display: block;
+    position: relative;
+    overflow: hidden;
   }
   .mapArea {
-    order: 1;
-    height: 42dvh;
-    flex: none;
+    position: absolute;
+    inset: 0 0 calc(min(var(--sheet), 50%) - 20px);
+    transition: bottom 0.25s ease-out;
   }
   .panel {
-    order: 2;
-    margin-top: -20px;
-    position: relative;
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--sheet);
     z-index: 3;
+    gap: 0;
     border-right: none;
     border-radius: 24px 24px 0 0;
     box-shadow: 0 -6px 20px rgba(120, 90, 20, 0.1);
-    overflow: visible;
-    padding: 16px 14px 32px;
+    overflow: hidden;
+    padding: 0;
+    transition: height 0.25s ease-out;
   }
-  .panel::before {
+  .body[data-dragging] .mapArea,
+  .body[data-dragging] .panel {
+    transition: none;
+  }
+  .listHead {
+    flex: none;
+    flex-wrap: wrap;
+    padding: 0 14px 10px;
+    touch-action: none; /* 끌 때 페이지가 같이 스크롤되지 않게 */
+    user-select: none;
+    cursor: grab;
+  }
+  .sheetHandle {
+    width: 100%;
+    height: 24px;
+    display: grid;
+    place-items: center;
+  }
+  .sheetHandle::before {
     content: "";
     width: 44px;
     height: 5px;
     border-radius: 3px;
     background: var(--line);
-    align-self: center;
-    margin-top: -6px;
+  }
+  .listBody {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 14px 32px;
   }
   .airNotice {
     bottom: 30px;
