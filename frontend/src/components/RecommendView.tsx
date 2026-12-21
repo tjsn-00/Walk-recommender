@@ -15,6 +15,7 @@ import PlaceDetail from "./PlaceDetail";
 import { LoadingList, StatusBox } from "./StatusView";
 import WeightPicker from "./WeightPicker";
 import { LocateIcon, PinIcon, TreeIcon } from "./icons";
+import { useSheet } from "./useSheet";
 import s from "./recommend.module.css";
 
 const MOBILE_QUERY = "(max-width: 767px)";
@@ -45,6 +46,7 @@ export default function RecommendView() {
   const query = sp.toString();
   const state = useMemo(() => parseState(new URLSearchParams(query)), [query]);
   const isMobile = useIsMobile();
+  const { snap, bodyRef, sheetRef, bodyStyle, toggle: toggleSheet, dragProps } = useSheet();
 
   const update = useCallback(
     (patch: Partial<ViewState>) => {
@@ -234,8 +236,8 @@ export default function RecommendView() {
         </div>
       </header>
 
-      <div className={s.body}>
-        <aside className={s.panel}>
+      <div className={s.body} ref={bodyRef} style={bodyStyle}>
+        <aside className={s.panel} ref={sheetRef}>
           {!isMobile && (
             <>
               <WeightPicker value={state.weights} onChange={(w: Weights) => update({ weights: w })} invalid={zero} />
@@ -247,7 +249,16 @@ export default function RecommendView() {
               />
             </>
           )}
-          <div className={s.listHead}>
+          <div className={s.listHead} {...(isMobile ? dragProps : {})}>
+            {isMobile && (
+              <button
+                className={s.sheetHandle}
+                aria-label={snap === "half" ? "목록 내리기" : snap === "peek" ? "목록 올리기" : "목록 반으로 줄이기"}
+                aria-expanded={snap !== "peek"}
+                aria-controls="place-list"
+                onClick={toggleSheet}
+              />
+            )}
             <h2 className={s.sectionTitle}>
               산책 적합도 높은 순{ok ? ` · ${places.length}곳` : ""}
               {loading && result && <span className={s.spinner} aria-label="불러오는 중" />}
@@ -258,7 +269,9 @@ export default function RecommendView() {
               </button>
             )}
           </div>
-          {list}
+          <div className={s.listBody} id="place-list" inert={isMobile && snap === "peek"}>
+            {list}
+          </div>
         </aside>
 
         <div className={s.mapArea}>

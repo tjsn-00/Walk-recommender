@@ -54,7 +54,12 @@ export default function KakaoMap({ center, radius, places, selectedId, hoveredId
   // 컨테이너 크기가 바뀌면 relayout
   useEffect(() => {
     if (!ready || !boxRef.current) return;
-    const ro = new ResizeObserver(() => mapRef.current?.relayout());
+    const ro = new ResizeObserver(() => {
+      const map = mapRef.current;
+      const c = map.getCenter();
+      map.relayout();
+      map.setCenter(c); // 모바일 목록을 올리고 내려도 보던 곳이 가운데에 남게
+    });
     ro.observe(boxRef.current);
     return () => ro.disconnect();
   }, [ready]);
